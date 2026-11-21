@@ -1,5 +1,5 @@
 <!-- bmad:context -->
-<!-- Verified 2026-10-17. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+<!-- Verified 2026-11-21 against 62992ba. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
 
 ## retail-receipts-import
 
@@ -8,7 +8,7 @@ Import pipeline for retail grocery receipts into PostgreSQL over LAN. Python 3.1
 ## Policy
 
 - Direct commits to `main` are permitted; use Conventional Commits.
-- Agent-made commits end with `Co-Authored-By: <model display name without effort/mode suffix> <vendor noreply address>`, e.g. `Claude Opus 5.5 <noreply@anthropic.com>`, `Gemini 3.8 Flash <noreply@google.com>`. If your tool already added such a footer, don't add another.
+- Agent-made commits must end with a `Co-Authored-By:` footer naming the exact model you are running as and its vendor's noreply address. If your tool already added such a footer, don't add another.
 - For commit subject conventions, read subjects only: `git log -n 30 --format="%s | %(trailers:key=Co-Authored-By,valueonly)"`. Never `git show` past commits just to learn a message format.
 - Keep process references (story numbers, spec section numbers) out of code and docstrings; put them in commit messages.
 - Never modify `_bmad/` or installed skills directly; re-run the BMad installer, or override through `_bmad/custom/*.toml`.
@@ -29,6 +29,7 @@ Import pipeline for retail grocery receipts into PostgreSQL over LAN. Python 3.1
 
 - Application source: `src/` (package layout with `__init__.py`).
 - Tests and static fixtures: `tests/` and `tests/fixtures/`.
+- Database migrations: `migrations/`.
 - Raw downloads, sample receipts, and inspection reports (non-normative): `doc-inbox/`.
 - Normative specs, contracts, and version records: `docs/contracts/` and `docs/api-versions.md`.
 - BMad ticket tree and initiatives: `_bmad-output/`.
@@ -64,11 +65,11 @@ Import pipeline for retail grocery receipts into PostgreSQL over LAN. Python 3.1
 - **Review:** Review your own work before declaring ready. Confirm every review finding by execution (failing test or repro) before acting on it.
 - **Decision rights:** The owner decides: visible behavior changes, money, data/security risk, irreversible actions, new external services, rule changes. Make all other technical choices and record reasons.
 - **Decision cards:** Write questions to owner in Russian, self-contained: what is decided, why now, options, cost/risk, and recommendation. Max 3 questions. Never make IDs or code names the grammatical subject.
-- **Communication language:** Discussions and guides in Russian; specs, code, comments, commit messages, and memlogs in English. Standalone symbols in Unicode/ASCII, no LaTeX.
+- **Communication language:** Replies to the owner in chat, discussions, and guides in Russian, in plain words with standard industry terms and no invented labels; specs, code, comments, commit messages, and memlogs in English. Standalone symbols in Unicode/ASCII, no LaTeX.
 
 ## Known pitfalls
 
-- Ruff 0.16 formats Python blocks inside Markdown; exclude `docs/`, `_bmad/`, `_bmad-output/`, `.claude/`, `.agents/`, `.agent/` in `pyproject.toml`.
+- Ruff 0.16+ formats Python blocks inside Markdown; exclude `docs/`, `_bmad/`, `_bmad-output/`, `.claude/`, `.agents/`, `.agent/` in `pyproject.toml`.
 - Mypy requires `src/` layout, `tests/__init__.py`, `explicit_package_bases = true`, and `mypy_path = "src"`.
 - `isoformat()` yields `+00:00` instead of `Z`; format explicitly when the contract requires ISO-8601 UTC with `Z`.
 - `httpx` defaults to 5s timeout; downloading archives or slow store endpoints will timeout unless timeout is explicitly configured.
