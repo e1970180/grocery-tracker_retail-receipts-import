@@ -14,3 +14,9 @@
   summary: Contract does not say how one chain operating in several countries is represented, nor whether one tax number may appear on two chain rows.
   evidence: chain_id is globally unique while each row has one country_code (maybe real; would need an owner decision with common).
   resolution: moved to epic-multi-country-pipeline Open questions for coordination with grocery-tracker/common (owner, 2026-11-10).
+- source_plan: `_bmad-output/backlog/epic-nologin-roles-access/tickets/story-common-is-used-through-its-group-and-its-reference-plan.md`
+  summary: No test applies migration 0007 as a non-superuser owner that reaches the common routines only through common_reader.
+  evidence: migrate_conn runs migrations as the container superuser; the epic's R6 (migrations in tests run as a non-superuser owner) is the place to cover it.
+- source_plan: `_bmad-output/backlog/epic-nologin-roles-access/tickets/story-common-is-used-through-its-group-and-its-reference-plan.md`
+  summary: docs/contracts/receipt_feed_v1.md:89-91 still cites the retired common routine contracts v1.0.0.
+  evidence: the five vendored common contracts were removed in favour of the common reference; receipt_feed_v1.md is replaced in the epic's entry 2 (R7).

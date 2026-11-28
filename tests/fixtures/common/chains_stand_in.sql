@@ -1,8 +1,8 @@
--- Chain reference, consumer contract chains_v1 1.2.0 (see chains_v1.md).
--- Reference copy for provisioning and tests. In shared environments grocery-tracker/common owns the
--- chains table, its DDL and migrations; this file only shows the shape this service reads.
--- Grant SELECT on public.chains_v1 to the environment's writer role afterwards. No BEGIN/COMMIT
--- here: the caller decides the transaction (psql -1, or a test transaction that rolls back).
+-- Test stand-in for common's chain view, built from its agent reference
+-- (docs/contracts/external/grocery-tracker_common_agent-reference_en.md). The table behind the
+-- view is not part of that interface, so this one is ours to fake; the constraints make it refuse
+-- rows the reference rules out. Never run it against a shared database. No BEGIN/COMMIT here: the
+-- chain tests run it inside a transaction that rolls back.
 
 CREATE TABLE public.chains (
     chain_id text PRIMARY KEY
@@ -16,7 +16,7 @@ CREATE TABLE public.chains (
             AND array_position(aliases, NULL) IS NULL
             AND '' <> ALL (aliases)
         ),
-    -- No foreign key: public provides country codes by convention only.
+    -- No foreign key: the reference checks the format only.
     country_code text NOT NULL
         CONSTRAINT chains_country_code_valid CHECK (country_code ~ '^[A-Z]{2}$'),
     tax_numbers text[]
@@ -58,3 +58,5 @@ INSERT INTO public.chains (chain_id, display_name, aliases, country_code, tax_nu
     ('lidl', 'Lidl', ARRAY['LIDL', 'Lidl'], 'HR', ARRAY['66089976432'], true),
     ('mueller', 'Müller', ARRAY['MÜLLER', 'Müller', 'Muller'], 'HR', ARRAY['84698789700'], true),
     ('spar', 'Spar', ARRAY['SPAR', 'Spar', 'INTERSPAR'], 'HR', ARRAY['46108893754'], true);
+
+GRANT SELECT ON public.chains_v1 TO common_reader;

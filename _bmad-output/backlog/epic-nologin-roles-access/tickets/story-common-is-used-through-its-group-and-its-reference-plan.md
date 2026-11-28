@@ -3,14 +3,14 @@ title: 'Common is used through its group and its reference'
 type: chore
 ticket: '1'
 created: '2026-11-28'
-status: ready-for-dev
+status: built
 baseline_revision: 'baeca914bdc392c177132056be14ae1b7abfb431'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 context:
   - '{project-root}/_bmad-output/backlog/epic-nologin-roles-access/epic-nologin-roles-access.md'
@@ -67,16 +67,16 @@ context:
 
 **Execution:**
 - [x] (human) Make Docker reachable from WSL Ubuntu -- done 2026-11-28 after a Docker Desktop restart; server 29.9.3 answers from WSL.
-- [ ] `scratch/dump_common_routines.py` -- writes the two routine fixtures from base64 of `pg_get_functiondef` (pure SELECT on srv22, credentials from env only, `SET search_path = pg_catalog`) -- exact bytes, no hand copy of combining marks.
-- [ ] `tests/fixtures/public_routines/*.sql` -- replaced by the dump -- SQL-standard bodies as live.
-- [ ] `tests/fixtures/common/chains_stand_in.sql` -- moved from `docs/contracts/chains_v1.sql`, header rewritten as test stand-in, ends with `GRANT SELECT ON public.chains_v1 TO common_reader` -- tests own their fake.
-- [ ] `tests/conftest.py` -- `_refuse_live_server(conn)`: pure check of `pg_database` for `grocery-tracker-dev`, `pytest.fail` on a row, kept alongside the existing dbname guard; runs first in `migrate_conn` and `pg_conn`. Stand-in in autocommit from both fixtures, idempotent: routines (no "already on server" fallback), `uuid-ossp`, `common_reader` NOLOGIN only when `pg_roles` lacks it, `GRANT CONNECT` on `sql.Identifier(conn.info.dbname)`, USAGE on `public`, EXECUTE on both routines; never creates the chain view -- R3.
-- [ ] `tests/test_conftest_guard.py` -- unmarked unit test: fake connection returning a row makes `_refuse_live_server` fail, empty result passes -- refusal runs in CI.
-- [ ] `tests/test_chains_reader.py` -- seed from the stand-in file inside the `chains_conn` transaction; add member-reads test (temp role, `GRANT common_reader ... WITH INHERIT TRUE, SET FALSE`, `SET ROLE`) -- R1 in tests.
-- [ ] `docs/deploy/provision.sql`, `docs/deployment.md`, `README.md`, `.env.example`, `docs/api-versions.md`, `docs/adding-a-chain.md`, `.dockerignore` -- as in Code Map -- R2, R3.
-- [ ] `docs/contracts/...` -- vendor reference, delete six files -- R2.
-- [ ] `_bmad-output/backlog/epic-nologin-roles-access/agent-roles-template.md` -- copy -- committed source.
-- [ ] `AGENTS.md` -- vendored-contracts wording as agreed with the owner.
+- [x] `scratch/dump_common_routines.py` -- writes the two routine fixtures from base64 of `pg_get_functiondef` (pure SELECT on srv22, credentials from env only, `SET search_path = pg_catalog`) -- exact bytes, no hand copy of combining marks.
+- [x] `tests/fixtures/public_routines/*.sql` -- replaced by the dump -- SQL-standard bodies as live.
+- [x] `tests/fixtures/common/chains_stand_in.sql` -- moved from `docs/contracts/chains_v1.sql`, header rewritten as test stand-in, ends with `GRANT SELECT ON public.chains_v1 TO common_reader` -- tests own their fake.
+- [x] `tests/conftest.py` -- `_refuse_live_server(conn)`: pure check of `pg_database` for `grocery-tracker-dev`, `pytest.fail` on a row, kept alongside the existing dbname guard; runs first in `migrate_conn` and `pg_conn`. Stand-in in autocommit from both fixtures, idempotent: routines (no "already on server" fallback), `uuid-ossp`, `common_reader` NOLOGIN only when `pg_roles` lacks it, `GRANT CONNECT` on `sql.Identifier(conn.info.dbname)`, USAGE on `public`, EXECUTE on both routines; never creates the chain view -- R3.
+- [x] `tests/test_conftest_guard.py` -- unmarked unit test: fake connection returning a row makes `_refuse_live_server` fail, empty result passes -- refusal runs in CI.
+- [x] `tests/test_chains_reader.py` -- seed from the stand-in file inside the `chains_conn` transaction; add member-reads test (temp role, `GRANT common_reader ... WITH INHERIT TRUE, SET FALSE`, `SET ROLE`) -- R1 in tests.
+- [x] `docs/deploy/provision.sql`, `docs/deployment.md`, `README.md`, `.env.example`, `docs/api-versions.md`, `docs/adding-a-chain.md`, `.dockerignore` -- as in Code Map -- R2, R3.
+- [x] `docs/contracts/...` -- vendor reference, delete six files -- R2.
+- [x] `_bmad-output/backlog/epic-nologin-roles-access/agent-roles-template.md` -- copy -- committed source.
+- [x] `AGENTS.md` -- vendored-contracts wording as agreed with the owner.
 - [ ] (after the build, `bmad-agent-po`) repoint the epic `sources:` to the committed copies.
 
 **Acceptance Criteria:**
@@ -89,9 +89,39 @@ context:
 
 ## Implementation Notes
 
+- Written in this session by Claude Opus 5.5, as the owner decided.
+- srv22, read-only sessions (`default_transaction_read_only = on`), 2026-11-28: both routines owned by `common_developer`, SQL-standard bodies, EXECUTE to PUBLIC, `common_developer`, `common_reader`; `md5(pg_get_functiondef)` under `search_path = pg_catalog` is `8ca381101842b46cc338a0a48b8995a5` (`sanitize_text`) and `cd5954e8d81c672377c78680bfe76568` (`unaccent_grocery_tracker`), the same in the Docker stand-in.
+- srv22 memberships in `common_reader`: `rri_dev_owner`, `rri_dev_writer`, `rri_dev_developer`, each `INHERIT TRUE, SET FALSE`, each with `has_table_privilege(..., 'public.chains_v1', 'SELECT')` true.
+- Docker (postgres:18.6): standard suite 647 passed, integration 69 passed; fresh `provision.sql` leaves only the `uuid-ossp` extension in `public` and no `common_*` role; with database `grocery-tracker-dev` present every integration test fails at the refusal.
+- Routine fixtures keep a three-line provenance comment above the exact deparse; `.gitattributes` marks them `-text` because `sanitize_text.sql` holds raw control characters, a lone CR among them.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+| Finding | Verdict | Evidence | Route |
+| --- | --- | --- | --- |
+| Member test passes without the group's USAGE on `public`, because PUBLIC keeps it in Docker (verification-gap, blind, intent) | medium | Removing the grant left the test green; with `REVOKE USAGE ON SCHEMA public FROM PUBLIC` in the test it failed (42501), and passed with the grant back | patch |
+| Refusal ordering is tested on the helper, not through `migrate_conn`/`pg_conn` (verification-gap) | medium | pre-verified gap | patch: parametrized fixture test with a recording fake |
+| Admin step omits the workstation login although docs and live state make it a member (blind, edge, intent) | low | `deployment.md` granted only owner and writer | patch |
+| `deployment.md` says everything in `public` is common's, yet provisioning creates `uuid-ossp` there (blind, intent) | low | contradiction in text | patch: name the extension as the one exception |
+| Pre-migrate check proves only that routines exist (blind, edge) | low | ran as superuser; replaced by `has_*_privilege` for the roles, run in Docker: member all `t`, non-member `f` on schema and view | patch |
+| Docs state access "only" through the group while srv22 keeps old direct grants (blind, intent) | low | role-matrix live state | patch: drop "only", note the grants stay until the switch |
+| Fresh-environment order after `provision.sql` unclear (blind) | low | text | patch: one sentence |
+| Fixture bytes rely on git's binary guess (blind) | medium | `git ls-files --eol`: `sanitize_text.sql` `attr/text=auto`, detected `-text` | patch: `-text` attribute |
+| Fixtures lost provenance (blind) | low | no header | patch: comment written by the dump |
+| Happy path does not assert the refusal runs first (blind) | low | missing assert | patch |
+| Owner applying 0007 through `common_reader` is not tested; migrations run as superuser (blind, intent) | low | true; non-superuser owner in tests is R6 | defer |
+| `receipt_feed_v1.md:89-91` cites the retired routine contracts (intent) | low | listed out of scope in Code Map | defer |
+| Stray `</content>`/`</invoke>` at the end of this plan (blind) | low | present since the plan's approval commit | reject: fix edits this plan |
+| Member test does not check `SET ROLE common_reader` refusal; f-string; comment overstates (blind) | low | membership options are live-checked; style only | reject |
+| Guard tests miss CONNECT identifier and missing-fixture cases (blind) | low | loud failures; extra tests add little | reject |
+| `CREATE OR REPLACE` may replace someone else's routine on a test server (blind) | false | the server is throwaway and refused if live; the old code did the same | reject |
+| Copied roles template mentions another project's roles (blind) | false | the plan copies it unchanged as an epic source | reject |
+| Retired `chains_v1` row has no link; new labels (blind) | low | cosmetic | reject |
+| Plan tracking stale (blind) | false | updated by the workflow at present step | reject |
+| Reused `common_reader` without ADMIN for a non-superuser test login (edge) | false | tests run as the container superuser; a lack fails loudly | reject |
+| Grants to a pre-existing group commit on the test server (edge) | false | object grants are planned; the role itself is not altered | reject |
 
 ## Design Notes
 

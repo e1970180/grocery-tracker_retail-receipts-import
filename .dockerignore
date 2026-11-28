@@ -1,4 +1,4 @@
-# An allow-list: the build context holds the source, migrations, texts and contract schemas only.
+# An allow-list: the build context holds the source, migrations, texts and contracts only.
 *
 !pyproject.toml
 !uv.lock

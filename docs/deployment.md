@@ -6,16 +6,26 @@ with its own database and three login roles; "dev" in their names is historical:
 
 | Role | Used by | May do |
 | --- | --- | --- |
-| schema owner (`rri_dev_owner`) | `migrate` only | connect to its database; owns `retail_receipts_import` and `resolver_v1` |
-| writer (`rri_dev_writer`) | the service | connect to its database; read `public.chains_v1`; read and insert `receipts`; insert lines, settlements and feed rows |
+| schema owner (`rri_dev_owner`) | `migrate` only | connect to its database; owns `retail_receipts_import` and `resolver_v1`; calls the shared routines through `common_reader` |
+| writer (`rri_dev_writer`) | the service | connect to its database; read `public.chains_v1` through `common_reader`; read and insert `receipts`; insert lines, settlements and feed rows |
 | Resolver reader (`resolver_dev_reader`) | the Resolver | connect to its database; read the views in `resolver_v1` |
 
 None of them may connect to any other database, update or delete a receipt, or touch the
 migrations ledger.
 
 Only the home server holds the writer's password. The workstation works as a fourth role,
-`rri_dev_developer`: a member of the schema owner, with CONNECT, CREATE and TEMPORARY on the
-database and SELECT on `public.chains_v1`. Every write through it changes live data.
+`rri_dev_developer`: a member of the schema owner and of `common_reader`, with CONNECT, CREATE
+and TEMPORARY on the database. Every write through it changes live data.
+
+Schema `public` holds the objects of `grocery-tracker/common`: the chain view
+`public.chains_v1` and the routines `public.sanitize_text(text)` and
+`public.unaccent_grocery_tracker(text)`. Its interface is described in
+[contracts/external/grocery-tracker_common_agent-reference_en.md](contracts/external/grocery-tracker_common_agent-reference_en.md).
+This project reaches them through a membership in `common_reader` and never creates or changes
+them. The one other thing it uses there is the `uuid-ossp` extension, which the admin creates at
+provisioning; its functions are executable through `PUBLIC`, and the group supplies the use of
+schema `public`. Direct grants on `public` that older provisioning gave the owner and the writer
+stay in place until the move to the new roles removes them.
 
 The SQL steps need `psql`. Where it is not installed, run it from the PostgreSQL image with the
 repository mounted, for example on the home server:
@@ -39,35 +49,36 @@ A role created on the cluster later then needs an explicit CONNECT to reach thos
 
 ## 2. Provision the environment (admin, once)
 
-From the repository root, here or on the home server after step 3 (the script includes
-`docs/contracts/chains_v1.sql`):
+From the repository root, here or on the home server after step 3:
 
 ```bash
 psql -h <host> -p <port> -U postgres -d postgres -v ON_ERROR_STOP=1 -v db=grocery-tracker-dev -v owner=rri_dev_owner -v writer=rri_dev_writer -v reader=resolver_dev_reader -f docs/deploy/provision.sql
 ```
 
-It creates the roles (psql asks for their passwords), the database, both schemas with their
-default privileges, and the chain reference with the writer's SELECT.
+It creates the roles (psql asks for their passwords), the database, the `uuid-ossp` extension
+in schema `public`, and both schemas with their default privileges. It creates nothing of
+`common`'s.
 
-The item key migration (`0007`) needs, before `migrate` runs:
+The owner of `common` then sets up its objects and its group in the database; until that is
+done, migration `0007` fails and the service reports the chain reference as unreadable. Once it
+is, the admin gives the schema owner, the writer and the workstation login its group. The item
+key migration (`0007`) calls the shared routines through it, and the service reads the chain
+view through it:
 
-- `public.unaccent_grocery_tracker(text)` and `public.sanitize_text(text)`, provisioned by
-  `common` (see `docs/contracts/external/`). The migration does not create them.
-- The `uuid-ossp` extension in schema `public`. The migration runs
-  `CREATE EXTENSION IF NOT EXISTS "uuid-ossp" SCHEMA public`, which is a no-op when the
-  extension exists. When it does not, the schema owner needs `CREATE` on the database
-  (`uuid-ossp` is a trusted extension), or the admin creates the extension once instead.
-- `USAGE` on schema `public` for the schema owner, which the migration's function resolves its
-  calls through. `provision.sql` grants it; an environment provisioned earlier needs it once:
+```sql
+GRANT common_reader TO <schema_owner>, <writer>, <workstation> WITH INHERIT TRUE, SET FALSE;
+```
+
+Before `migrate` runs, check as the admin that the routines exist and that both roles reach what
+they need; the query fails if a routine or the view is missing, and any `f` is a missing right:
 
 ```sql
 \connect "<db>"
-GRANT USAGE ON SCHEMA public TO <schema_owner>;
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp" SCHEMA public;
-SELECT 'public.unaccent_grocery_tracker(text)'::regprocedure, 'public.sanitize_text(text)'::regprocedure;
+SELECT has_function_privilege('<schema_owner>', 'public.sanitize_text(text)', 'EXECUTE'),
+       has_function_privilege('<schema_owner>', 'public.unaccent_grocery_tracker(text)', 'EXECUTE'),
+       has_schema_privilege('<schema_owner>', 'public', 'USAGE'),
+       has_table_privilege('<writer>', 'public.chains_v1', 'SELECT');
 ```
-
-Run it as the admin; the last line fails if either shared routine is missing.
 
 ## 3. Check out and build (home server)
 
@@ -129,7 +140,8 @@ git pull --ff-only && docker compose build
 ```
 
 When the update brings a new migration, run step 4 now, before the new code starts; before
-migration `0007` runs the first time, run the one-off admin block in step 2. Then:
+migration `0007` runs the first time, grant `common_reader` and check the routines as in step 2.
+Then:
 
 ```bash
 docker compose up -d

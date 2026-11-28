@@ -2,5 +2,6 @@
 
 | Contract | Role of this project | Version | Status | Definition |
 | --- | --- | --- | --- | --- |
-| `chains_v1` | Consumer (own consumer contract; `grocery-tracker/common` provides the view) | 1.2.0 | Published | [contracts/chains_v1.md](contracts/chains_v1.md) |
+| `common` reference for agents | Consumer (`grocery-tracker/common` provides; reached through `common_reader`) | Changes entry 2026-11-28 (dated, no semver) | Vendored | [contracts/external/grocery-tracker_common_agent-reference_en.md](contracts/external/grocery-tracker_common_agent-reference_en.md) |
+| `chains_v1` | Consumer (own consumer contract) | 1.2.0 | Retired 2026-11-28, superseded by the `common` reference | removed |
 | `receipt_feed_v1` | Provider (feed read by the Resolver) | 1.2.0 | Published | [contracts/receipt_feed_v1.md](contracts/receipt_feed_v1.md) |

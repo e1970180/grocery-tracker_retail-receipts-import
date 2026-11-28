@@ -4,3 +4,5 @@
 *.jpg binary
 *.pdf binary
 tests/fixtures/bundles/**/attachments/* binary
+# The live server's deparse holds raw control characters, a lone CR among them; keep every byte.
+tests/fixtures/public_routines/*.sql -text

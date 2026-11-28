@@ -1,5 +1,8 @@
--- Provisions one environment: three login roles, the database, both service schemas, the chain
--- reference and the minimal grants. Run once as the PostgreSQL admin, from the repository root:
+-- Provisions one environment: three login roles, the database, both service schemas and the
+-- minimal grants. It creates nothing of common's: the chain view and the shared routines are
+-- common's, and the roles reach them through a membership in common_reader that the admin grants
+-- once common is set up (docs/deployment.md). Run once as the PostgreSQL admin, from the repository
+-- root:
 --   psql -h <host> -p <port> -U postgres -d postgres -v ON_ERROR_STOP=1 \
 --        -v db=grocery-tracker-dev -v owner=rri_dev_owner -v writer=rri_dev_writer \
 --        -v reader=resolver_dev_reader -f docs/deploy/provision.sql
@@ -18,9 +21,10 @@ GRANT CONNECT ON DATABASE :"db" TO :"owner", :"writer", :"reader";
 
 \connect :"db"
 
--- The writer reads the chain reference view; both call the shared routines the item key uses.
+-- Schema public is reached only through common's group, never by PUBLIC.
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
-GRANT USAGE ON SCHEMA public TO :"writer", :"owner";
+-- The item key migration needs uuid-ossp; it stays an admin-provisioned extension in public.
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp" SCHEMA public;
 
 CREATE SCHEMA retail_receipts_import AUTHORIZATION :"owner";
 CREATE SCHEMA resolver_v1 AUTHORIZATION :"owner";
@@ -37,8 +41,3 @@ ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA retail_receipts_import
     GRANT USAGE ON TYPES TO :"writer";
 ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA resolver_v1
     GRANT SELECT ON TABLES TO :"reader";
-
-BEGIN;
-\ir ../contracts/chains_v1.sql
-GRANT SELECT ON public.chains_v1 TO :"writer";
-COMMIT;

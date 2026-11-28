@@ -68,7 +68,7 @@ src/retail_receipts_import/domain/chains/<chain_slug>/
 
 ### Step 1: Database Reference (`public.chains_v1`)
 
-Before writing any Python code, determine the chain's metadata according to the [`chains_v1` contract](file:///d:/MyGitProjects/grocery-tracker/retail-receipts-import/docs/contracts/chains_v1.md):
+Before writing any Python code, determine the chain's metadata according to the `public.chains_v1` entry of the [`common` reference for agents](contracts/external/grocery-tracker_common_agent-reference_en.md):
 - **`chain_id`**: Lowercase alphanumeric slug (e.g., `konzum`, `tommy`, `studenac`), matching regex `^[a-z][a-z0-9_]{0,31}$`.
 - **`display_name`**: Human-readable name (e.g., `"Konzum"`).
 - **`aliases`**: Common OCR printed variants (e.g., `["KONZUM PLUS d.o.o.", "KONZUM"]`).
@@ -76,7 +76,7 @@ Before writing any Python code, determine the chain's metadata according to the 
 - **`tax_numbers`**: Optional text array of tax identifiers printed on receipts (e.g., `{"12345678901"}`). NULL or empty when the chain prints none. For `HR` every element must be an 11-digit OIB.
 
 > [!IMPORTANT]
-> **Reference Parity Alert:** The service continuously checks registered plug-ins against `public.chains_v1`. If a chain exists in the Python registry but is absent or inactive in the database view, the service issues an operational alert (`chain_reference`). Ensure the admin seeds `public.chains_v1` in the database.
+> **Reference Parity Alert:** The service continuously checks registered plug-ins against `public.chains_v1`. If a chain exists in the Python registry but is absent or inactive in the database view, the service issues an operational alert (`chain_reference`). The view belongs to `grocery-tracker/common`: request the new chain from the owner of `common`, saying what is needed and why; this project never writes to it.
 
 ---
 
@@ -285,7 +285,7 @@ wsl -- bash -l scratch/wsl-run.sh run pytest
 
 Before finalizing changes:
 - [ ] `chain_id` matches regex `^[a-z][a-z0-9_]{0,31}$`.
-- [ ] `public.chains_v1` includes the chain slug, aliases, and country code; tax numbers are optional (11-digit OIBs for `HR`), and a chain without any skips the seller guard.
+- [ ] The owner of `common` has added the chain to `public.chains_v1` with its slug, aliases, and country code; tax numbers are optional (11-digit OIBs for `HR`), and a chain without any skips the seller guard.
 - [ ] Schema fields extract numbers as `str`, never `float`.
 - [ ] Payment card slip data (PAN, terminal ID) is never requested.
 - [ ] `seller_oib(...)` returns OIB extracted through the model schema.

@@ -11,10 +11,9 @@ from retail_receipts_import.adapters.postgres.chains import (
     read_chain_reference,
 )
 from retail_receipts_import.domain.chains import KnownChain
-from tests.conftest import REPO
+from tests.conftest import CHAINS_STAND_IN, COMMON_READER
 
 Conn = psycopg.Connection[tuple[Any, ...]]
-CONTRACT_SQL = REPO / "docs" / "contracts" / "chains_v1.sql"
 SEEDED_IDS = ["dm", "kaufland", "lidl", "mueller", "spar"]
 
 
@@ -137,18 +136,18 @@ def test_other_errors_propagate_unchanged(error: psycopg.Error) -> None:
 
 @pytest.fixture
 def chains_conn(pg_conn: Conn) -> Conn:
-    """The test connection with the contract's reference seeded inside its transaction."""
+    """The test connection with the stand-in chain view seeded inside its transaction."""
     existing = pg_conn.execute(
         "SELECT to_regclass('public.chains'), to_regclass('public.chains_v1')"
     ).fetchone()
     if existing != (None, None):
         pytest.fail(f"the test database already holds a chain reference: {existing}")
-    pg_conn.execute(CONTRACT_SQL.read_text(encoding="utf-8"))
+    pg_conn.execute(CHAINS_STAND_IN.read_text(encoding="utf-8"))
     return pg_conn
 
 
 def _add_unchecked_rows(conn: Conn, rows: list[tuple[Any, ...]]) -> None:
-    """Rows the contract table's constraints would refuse, served through the same view."""
+    """Rows the stand-in table's constraints would refuse, served through the same view."""
     conn.execute(
         "CREATE TABLE public.chains_unchecked "
         "(chain_id text, display_name text, aliases text[], country_code text, "
@@ -295,6 +294,20 @@ def test_missing_column_raises(chains_conn: Conn) -> None:
     with pytest.raises(ChainReferenceError) as caught:
         read_chain_reference(chains_conn)
     assert isinstance(caught.value.__cause__, errors.UndefinedColumn)
+
+
+@pytest.mark.integration
+def test_member_of_common_reader_reads_chains(chains_conn: Conn) -> None:
+    # common grants the view only to its group, so the inherited right is what the service uses.
+    # Role, membership, revoke and SET ROLE all vanish with the fixture's rollback. Live, PUBLIC has
+    # no USAGE on schema public, so the member must reach the schema through the group as well.
+    chains_conn.execute("REVOKE USAGE ON SCHEMA public FROM PUBLIC")
+    chains_conn.execute("CREATE ROLE rri_test_common_member NOLOGIN")
+    chains_conn.execute(
+        f"GRANT {COMMON_READER} TO rri_test_common_member WITH INHERIT TRUE, SET FALSE"
+    )
+    chains_conn.execute("SET ROLE rri_test_common_member")
+    assert _ids(chains_conn) == SEEDED_IDS
 
 
 @pytest.mark.integration

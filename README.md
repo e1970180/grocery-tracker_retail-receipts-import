@@ -105,10 +105,10 @@ Telegram -> Очередь SQLite -> Загрузка файла -> Проход
 
 | Роль | Назначение | Разрешенные операции |
 | --- | --- | --- |
-| **Владелец схем** (`rri_dev_owner`) | Применение миграций (`migrate`) | Подключение к своей базе данных; владение схемами `retail_receipts_import` и `resolver_v1`; выполнение DDL. Не имеет прав в схеме `public`. |
-| **Писатель сервиса** (`rri_dev_writer`) | Основной сервис импорта чеков | Подключение к своей БД; `SELECT` на `public.chains_v1`; `SELECT`, `INSERT` на `retail_receipts_import.receipts`; `INSERT` на строки, оплаты и ленту `receipt_feed`; `USAGE` на последовательность ленты. |
+| **Владелец схем** (`rri_dev_owner`) | Применение миграций (`migrate`) | Подключение к своей базе данных; владение схемами `retail_receipts_import` и `resolver_v1`; выполнение DDL. Схему `public` и общие функции `common` получает через членство в группе `common_reader`. |
+| **Писатель сервиса** (`rri_dev_writer`) | Основной сервис импорта чеков | Подключение к своей БД; `SELECT` на `public.chains_v1` через членство в группе `common_reader`; `SELECT`, `INSERT` на `retail_receipts_import.receipts`; `INSERT` на строки, оплаты и ленту `receipt_feed`; `USAGE` на последовательность ленты. |
 | **Читатель Resolver** (`resolver_dev_reader`) | Потребитель чеков (сервис Resolver) | Подключение к своей БД; `USAGE` на схему `resolver_v1`; только `SELECT` на представления `resolver_v1.receipts`, `resolver_v1.receipt_lines`, `resolver_v1.receipt_settlements`, `resolver_v1.feed`. |
-| **Разработчик** (`rri_dev_developer`) | Локальная отладка и аудит с рабочей станции | Член роли `rri_dev_owner`, права `CREATE`, `TEMPORARY`, `SELECT` на `public.chains_v1`. Пароль писателя `rri_dev_writer` при этом хранится исключительно на сервере. |
+| **Разработчик** (`rri_dev_developer`) | Локальная отладка и аудит с рабочей станции | Член ролей `rri_dev_owner` и `common_reader` (через вторую читает `public.chains_v1`), права `CREATE`, `TEMPORARY`. Пароль писателя `rri_dev_writer` при этом хранится исключительно на сервере. |
 
 ### Одно окружение
 
