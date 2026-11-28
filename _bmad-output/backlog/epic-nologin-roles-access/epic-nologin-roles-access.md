@@ -10,7 +10,7 @@ companions:
   - _bmad-output/backlog/epic-nologin-roles-access/role-matrix.md
 after: []
 assignee: ""
-refined: true
+refined: false
 risk: high
 ---
 
@@ -38,7 +38,7 @@ R8 (owner 2026-11-28): The live database moves to the new roles with the service
 ## Constraints
 
 - Role names start with `receipts-import_` and follow the template's prefix-plus-function pattern (owner, 2026-11-28). The hyphen makes every SQL use need double quotes.
-- Role names are cluster-wide. Automated tests run on a PostgreSQL server separate from srv22 and never create or change roles on srv22.
+- Role names are cluster-wide. Automated tests never change or drop a project or `common` role that already exists on their server.
 - Every write to srv22 needs explicit owner approval.
 - No group of `common` is renamed, created or changed by this project.
 
@@ -72,5 +72,7 @@ R8 (owner 2026-11-28): The live database moves to the new roles with the service
 - Decision: 2026-11-28: No closing refactor sweep for a three-entry epic.
 - Assumption: The exact names in `role-matrix.md`, including the renamed logins; the Resolver's login `resolver_dev_reader` keeps its name.
 - Assumption: The workstation login leaves the owner role and gets the reader and editor groups; no test login on srv22 (recommended 2026-11-28, answered "per the template").
+- Open question: Where integration tests run, now that migrations grant to fixed group names: a server separate from srv22, or srv22's cluster using the existing groups untouched. Entry 2 waits.
+- Open question: `uuid-ossp` (owned by `postgres`, in `public`) is called by the item key and is not in the interface of `common`, while the owner's `USAGE` on `public` will come only from `common_reader`. Entry 2 records who provisions it and how the privilege test treats it.
 - Open question: Wording of the `AGENTS.md` rules on vendored contracts and semver, agreed with the owner in entry 1 (contracts of `common`) and entry 2 (own reference).
 - Open question: The five files in `docs/contracts/external/` carry uncommitted changes made outside this work; the owner says what to do with them before entry 1 removes the files.

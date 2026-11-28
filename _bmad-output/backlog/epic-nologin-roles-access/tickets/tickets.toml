@@ -2,7 +2,7 @@
 id = 1
 type = "story"
 title = "Common is used through its group and its reference"
-description = "Vendors the common reference in docs/contracts/, removes the five common contracts and the chains_v1 consumer contract, stops provisioning from creating common objects, moves the chain reference DDL to a test stand-in, and documents common_reader membership."
+description = "Vendors the common reference in docs/contracts/, removes the five common contracts and the chains_v1 consumer contract, stops provisioning from creating common objects, moves the chain reference DDL to a test stand-in, documents common_reader membership, updates docs/api-versions.md, and commits the role template beside this epic so a later session can read it."
 verify = "Check suite passes on a fresh throwaway server; provisioning run there creates no common object; no link to a removed contract remains."
 covers = ["R1", "R2", "R3"]
 after = []
@@ -13,7 +13,7 @@ risk = "high"
 id = 2
 type = "story"
 title = "Own objects are reached only through project groups, described in a reference"
-description = "Adds the migration with explicit group grants, PUBLIC revokes and owner-run functions, rewrites provisioning for the new roles, removes default privileges and after-migrate.sql, adds the privilege matrix test, and replaces receipt_feed_v1.md with a reference for agents."
+description = "Adds the migration with explicit group grants, PUBLIC revokes and owner-run functions, rewrites provisioning for the new roles, removes default privileges and after-migrate.sql, adds the privilege matrix test, and replaces receipt_feed_v1.md with a reference for agents, updating docs/api-versions.md."
 verify = "On a fresh throwaway server the privilege test matches role-matrix.md, writer, feed reader, reader and editor logins do their jobs and are refused anything else, and each reference statement is confirmed by a query."
 covers = ["R4", "R5", "R6", "R7"]
 after = [1]
