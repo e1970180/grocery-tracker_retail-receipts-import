@@ -76,4 +76,4 @@ R8 (owner 2026-11-28): The live database moves to the new roles with the service
 - Decision: 2026-11-28: Integration tests run against PostgreSQL in Docker on the development workstation (owner).
 - Open question: `uuid-ossp` (owned by `postgres`, in `public`) is called by the item key and is not in the interface of `common`, while the owner's `USAGE` on `public` will come only from `common_reader`. Entry 2 records who provisions it and how the privilege test treats it.
 - Open question: Wording of the `AGENTS.md` rules on vendored contracts and semver, agreed with the owner in entry 1 (contracts of `common`) and entry 2 (own reference).
-- Open question: The five files in `docs/contracts/external/` carry uncommitted changes made outside this work; the owner says what to do with them before entry 1 removes the files.
+- Decision: 2026-11-28: The pending changes to the five files in `docs/contracts/external/` were committed on their own before entry 1 removes the files (owner).
