@@ -8,6 +8,7 @@ sources:
   - doc-inbox/grocery-tracker_common_agent-reference_en.md
 companions:
   - _bmad-output/backlog/epic-nologin-roles-access/role-matrix.md
+  - _bmad-output/backlog/epic-nologin-roles-access/taxonomy-owner-request.md
 after: []
 assignee: ""
 refined: true
@@ -30,36 +31,40 @@ R1 (agent-reference "How access works"): Every project role that uses `common` o
 R2 (agent-reference "Tables and views"): The `common` reference for agents is vendored in `docs/contracts/` and replaces the five vendored `common` contracts and this project's `chains_v1` consumer contract; shown by no remaining link to the removed files.
 R3 (agent-reference "How access works"): No provisioning or deployment step creates or changes an object owned by `common`; tests build their own stand-in for `common` in a throwaway database.
 R4 (roles-template "The model"): The owner, groups and logins of `role-matrix.md` exist; groups are `NOLOGIN` and own nothing, logins hold no object privilege of their own, memberships are `INHERIT TRUE, SET FALSE`, and the owner runs only migrations and administration.
-R5 (roles-template "Checklist"): Migrations grant each privilege to a group explicitly, no default privileges remain, `PUBLIC` holds nothing on project tables, functions and procedures, and the curation procedures and functions reaching outside the schema run as the owner with a pinned `search_path`.
+R5 (roles-template "Checklist"): Migrations grant each privilege to a group explicitly, no default privileges remain, `PUBLIC` holds nothing on project tables and routines (functions and procedures), and the curation procedures and `item_key` run as the owner with `search_path` pinned to `pg_catalog, pg_temp`; the line trigger keeps the caller's rights.
 R6 (roles-template "Checklist"): A test compares the privileges of each group with `role-matrix.md` and fails on any extra or missing right; migrations in tests run as a non-superuser owner, and behavior is checked through temporary logins with the same memberships as the real ones.
-R7 (owner 2026-11-28): A reference for agents describes the published feed interface (objects, group, results, guarantees, dated changes) and replaces `receipt_feed_v1.md`; each statement is checked against the migrated database.
-R8 (owner 2026-11-28): The live database moves to the new roles with the service and the Resolver keeping their access throughout; shown by a processed receipt, a Resolver-side read and a catalog query after the switch.
+R7 (owner 2026-11-28): A reference for agents describes the published feed interface (objects, group, results, guarantees, dated changes) and replaces `receipt_feed_v1.md`; it carries over the item key construction, its test vectors and its stability rule, states that the key depends on two `common` routines whose versions have no guaranteed lifetime, and each statement about the database is checked against the migrated database.
+R8 (owner 2026-11-28): The live database moves to the new roles; the service may be stopped briefly, the Resolver keeps its access throughout; shown by a processed receipt, a Resolver-side read and a catalog query after the switch.
 
 ## Constraints
 
 - Role names start with `receipts-import_` and follow the template's prefix-plus-function pattern (owner, 2026-11-28). The hyphen makes every SQL use need double quotes.
-- Role names are cluster-wide. Automated tests never change or drop a project or `common` role that already exists on their server.
+- Role names are cluster-wide. Automated tests refuse to run on a server that has the database `grocery-tracker-dev`, create a role only when it is missing, and never change or drop a role they did not create.
 - Every write to srv22 needs explicit owner approval.
 - No group of `common` is renamed, created or changed by this project.
 
 ## Done when
 
-1. In the live database the project's rights match `role-matrix.md` and no project login holds a direct object privilege.
+1. In the live database the project's rights match `role-matrix.md`, no project login holds a direct object privilege, and no default privilege of this project remains.
 2. After the switch the service processes a receipt and the Resolver reads the feed.
-3. `docs/` describes access by group membership only; the replaced contracts are gone.
+3. `docs/`, `README.md` and `.env.example` describe access by group membership with the new names; no link to a replaced contract remains in them or in tests.
 4. The standard check suite, including the privilege test, passes.
 
 ## Boundaries
 
 - Out: new use of `units`, `dimensions`, `ref_country` or foreign keys to them.
 - Out: a test login on srv22.
+- Out: changing the `taxonomy` schema, its owner or its grants; its owner does that.
+- Out: feed access for `canonical-products`.
 - Out: removing the leftover `test_resolver_*` login roles on srv22 (separate approval).
 - Touch point: `grocery-tracker/common` — its groups and reference; owner of any grant it issued directly to this project's logins.
+- Touch point: `taxonomy` — owns its schema under the login `rri_dev_developer`; entry 4 waits until it has moved to another role (`taxonomy-owner-request.md`).
 - Touch point: Resolver — reads the feed; must move to the new reference and group.
 
 ## References
 
 - companion — _bmad-output/backlog/epic-nologin-roles-access/role-matrix.md
+- companion — _bmad-output/backlog/epic-nologin-roles-access/taxonomy-owner-request.md
 - source — doc-inbox/agent-roles-template.md
 - source — doc-inbox/grocery-tracker_common_agent-reference_en.md
 
@@ -69,11 +74,15 @@ R8 (owner 2026-11-28): The live database moves to the new roles with the service
 - Decision: 2026-11-28: Replace the vendored `common` contracts with its reference, and replace this project's feed contract with a reference of its own (owner).
 - Decision: 2026-11-28: `common_reader` granted live to `rri_dev_writer`, `rri_dev_developer`, `rri_dev_owner` with `INHERIT TRUE, SET FALSE` (owner approved; checked in the catalog: all six relations readable, no write on `chains_v1`).
 - Decision: 2026-11-28: Tracer bullet is entry 1, access to `common` through its group.
-- Decision: 2026-11-28: No closing refactor sweep for a three-entry epic.
+- Decision: 2026-11-28: No closing refactor sweep; entry 4, split out of entry 3, is a live operation with no code to sweep.
 - Decision: 2026-11-28: Names in `role-matrix.md` confirmed, including renaming the three logins; the Resolver's login `resolver_dev_reader` keeps its name (owner).
 - Decision: 2026-11-28: The workstation login leaves the owner role and gets the reader and editor groups (owner).
 - Decision: 2026-11-28: No tester login; tests in Docker create their own temporary logins (owner).
 - Decision: 2026-11-28: Integration tests run against PostgreSQL in Docker on the development workstation (owner).
-- Open question: `uuid-ossp` (owned by `postgres`, in `public`) is called by the item key and is not in the interface of `common`, while the owner's `USAGE` on `public` will come only from `common_reader`. Entry 2 records who provisions it and how the privilege test treats it.
+- Decision: 2026-11-28: `uuid-ossp` stays an admin-provisioned extension in `public`: provisioning and test setup create it before migrations, the owner reaches it through `common_reader` schema usage and `PUBLIC` execute, and the privilege test does not count extension objects (technical choice; matches the live state).
 - Open question: Wording of the `AGENTS.md` rules on vendored contracts and semver, agreed with the owner in entry 1 (contracts of `common`) and entry 2 (own reference).
 - Decision: 2026-11-28: The pending changes to the five files in `docs/contracts/external/` were committed on their own before entry 1 removes the files (owner).
+- Decision: 2026-11-28: `taxonomy` moves to another owner first, then `rri_dev_developer` is renamed (owner). Found in review: that login owns the `taxonomy` schema. The wait is isolated in entry 4 so the service switch does not depend on another project.
+- Decision: 2026-11-28: The service may be stopped briefly during the switch (owner).
+- Decision: 2026-11-28: `canonical-products` needs no access to the feed; the new reference does not list it as a consumer of this interface (owner).
+- Waits on `taxonomy` (another project) because: entry 4 renames the login that owns its schema.
