@@ -218,12 +218,12 @@ Consumers of these tables are formally registered with `common`.
 |---|---|---|---|---|
 | `taxonomy` | Foreign-key target of leaf-category dimensions; reads names and symbols; converts quantities with `factor_to_base` | `ecoicop_node_dimension.dimension_code` -> `public.dimensions(dimension_code)`; tooling: `tools/export_catalog.py` (catalog export to the operator workbook), `tools/interactive_search.py` (search and annotation tool), `tools/load_seeds.py` (leaf dimension seed loader) | 2026-11-06 | Active |
 | `canonical-products` | Reads unit codes, dimensions, `factor_to_base`, and symbols for its pack-size and base-unit rules and pack labels, with roles `canonical_developer` and `canonical_test` (schema `canonical_product`) | None; no foreign key declared | 2026-11-06 | Active |
-| `retail-prices-ingest` | Candidate reader of units and symbols; no usage defined yet | None yet; no foreign key declared | 2026-11-06 | Registered, no grants |
-| `retail-receipts-import` | Planned reader of unit codes, dimensions, `factor_to_base` and symbols; no usage defined yet | None yet; no foreign key declared | 2026-11-09 | Active |
+| `retail-prices-ingest` | Reader of units and symbols | None yet; no foreign key declared | 2026-11-06 | Active |
+| `retail-receipts-import` | Reader of unit codes, dimensions, `factor_to_base` and symbols | None yet; no foreign key declared | 2026-11-09 | Active |
 
 Taxonomy keeps `ecoicop_node_dimension` and its leaf-only trigger; only the four tables move to `common`. After the move, taxonomy's vendored copy of this contract replaces its own definitions and drift test, and taxonomy tests use the fixture instead of holding unit data of their own.
 
-`canonical-products` is Active from v1.0.1 with the read grants of Section 4.2 and no referencing objects. `retail-prices-ingest` is a registry entry only: no privilege has been issued to any of its roles; they are added to `migrations/` and Section 4.2 in a later release once it declares its referencing objects and required privileges (Registration Process, step 1). Neither consumer may declare a foreign key to `public.dimensions` before its own request is accepted.
+`canonical-products` is Active from v1.0.1 with the read grants of Section 4.2 and no referencing objects. `retail-prices-ingest` is Active as a reader, but no privilege has been issued to any of its roles yet; they are added to `migrations/` and Section 4.2 in a later release once it declares its referencing objects and required privileges (Registration Process, step 1). Neither consumer may declare a foreign key to `public.dimensions` before its own request is accepted.
 
 ### Registration Process
 

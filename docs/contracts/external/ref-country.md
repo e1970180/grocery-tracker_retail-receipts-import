@@ -106,9 +106,9 @@ Consumers of `public.ref_country` are formally registered with `common`. Depende
 | Consumer Repository | Usage Context | Referencing Objects | Registered Since | Status |
 |---|---|---|---|---|
 | `canonical-products` | Foreign-key target of country attribution | `canonical_product.private_label_brands` (`country_code`), `canonical_product.retail_receipt_abbreviations` (`country_code`) | 2026-11-05 | Active |
-| `retail-prices-ingest` | Planned country attribution | None yet; no foreign key declared | 2026-11-09 | Active |
-| `retail-receipts-import` | Planned country attribution | None yet; no foreign key declared | 2026-11-09 | Active |
-| `taxonomy` | Planned country attribution | None yet; no foreign key declared | 2026-11-09 | Active |
+| `retail-prices-ingest` | Country attribution | None yet; no foreign key declared | 2026-11-09 | Active |
+| `retail-receipts-import` | Country attribution | None yet; no foreign key declared | 2026-11-09 | Active |
+| `taxonomy` | Country attribution | None yet; no foreign key declared | 2026-11-09 | Active |
 
 ### Registration Process
 

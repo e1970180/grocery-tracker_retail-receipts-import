@@ -162,12 +162,12 @@ While any registered consumer depends on this contract:
 
 Consumers of `public.chains_v1` are formally registered with `common`.
 
-| Consumer Repository | Usage Context | Stored / Referenced Data | Registered Since | Status |
-|---|---|---|---|---|
-| `retail-receipts-import` | Read-only lookup of known retail chains; matches receipts by aliases and tax numbers | Attributed receipt `chain_id` text field (no foreign key) | 2026-11-04 | Active |
-| `canonical-products` | Read-only lookup and validation of retail chains | Attributed `chain_id` text slug (zero foreign keys) | 2026-11-04 | Active |
-| `retail-prices-ingest` | Planned read-only lookup of retail chains | Not yet stored; no foreign key declared | 2026-11-09 | Active |
-| `taxonomy` | Planned read-only lookup of retail chains | Not yet stored; no foreign key declared | 2026-11-09 | Active |
+| Consumer Repository | Usage Context | Registered Since | Status |
+|---|---|---|---|
+| `retail-receipts-import` | Read-only lookup of known retail chains; matches receipts by aliases and tax numbers | 2026-11-04 | Active |
+| `canonical-products` | Read-only lookup and validation of retail chains | 2026-11-04 | Active |
+| `retail-prices-ingest` | Read-only lookup of retail chains | 2026-11-09 | Active |
+| `taxonomy` | Read-only lookup of retail chains | 2026-11-09 | Active |
 
 ### Registration Process
 

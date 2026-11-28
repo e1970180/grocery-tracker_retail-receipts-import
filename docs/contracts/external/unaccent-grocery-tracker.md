@@ -67,6 +67,7 @@ While any registered consumer exists:
 1. `public.unaccent_grocery_tracker(text)` will **never** be edited in place.
 2. The function will **never** be dropped, renamed, or relocated to another schema.
 3. Volatility (`IMMUTABLE`), parallel safety (`PARALLEL SAFE`), and strictness (`STRICT`) attributes will **never** be altered.
+4. A registry entry never authorizes a change. Any change of the output for any input is released only as a new versioned function, whether or not a consumer stores the result, because every consumer that calls the function would otherwise silently diverge.
 
 ---
 
@@ -101,16 +102,16 @@ To support multi-environment provisioning (development, CI, staging, and product
 
 Consumers of `public.unaccent_grocery_tracker(text)` are formally registered with `common`.
 
-| Consumer Repository | Usage Context | Stored / Indexed Data | Registered Since | Status |
-|---|---|---|---|---|
-| `retail-prices-ingest` | Used in immutable function `retail.norm(text)` | Stored in `retail.product_version.name_norm` and indexed via pg_trgm GIN | 2026-11-03 | Active |
-| `canonical-products` | Used in immutable function `canonical_product.norm(text)` | Stored in `canonical_product` generated search columns and pg_trgm GIN index | 2026-11-04 | Active |
-| `retail-receipts-import` | Planned use in text normalization of receipt data | Not yet stored | 2026-11-09 | Active |
-| `taxonomy` | Planned use in text normalization of category and label text | Not yet stored | 2026-11-09 | Active |
+| Consumer Repository | Usage Context | Registered Since | Status |
+|---|---|---|---|
+| `retail-prices-ingest` | Used in immutable function `retail.norm(text)` | 2026-11-03 | Active |
+| `canonical-products` | Used in immutable function `canonical_product.norm(text)` | 2026-11-04 | Active |
+| `retail-receipts-import` | Used in text normalization of receipt data | 2026-11-09 | Active |
+| `taxonomy` | Used in text normalization of category and label text | 2026-11-09 | Active |
 
 ### Registration Process
 
-New consumer applications or services within the ecosystem must register before using `public.unaccent_grocery_tracker(text)` in persistent storage or indexes:
+New consumer applications or services within the ecosystem must register before using `public.unaccent_grocery_tracker(text)`:
 1. Submit a registration pull request or intake note to `common/docs/handovers/` specifying the consuming service name, repository path, intended usage, and affected database objects.
 2. The `common` custodian registers the service in the table above and publishes an updated contract release.
 

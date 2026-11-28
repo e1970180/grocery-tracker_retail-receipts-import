@@ -88,6 +88,7 @@ While any registered consumer exists:
 1. `public.sanitize_text(text)` will **never** be edited in place.
 2. The function will **never** be dropped, renamed, or relocated to another schema.
 3. `IMMUTABLE`, `PARALLEL SAFE` and `STRICT` will **never** be altered.
+4. A registry entry never authorizes a change. Any change of the output for any input is released only as a new versioned function, whether or not a consumer stores the result, because every consumer that calls the function would otherwise silently diverge.
 
 ---
 
@@ -109,16 +110,16 @@ While any registered consumer exists:
 
 ## 5. Consumer Registry
 
-| Consumer Repository | Usage Context | Stored / Indexed Data | Registered Since | Status |
-|---|---|---|---|---|
-| `canonical-products` | Planned use in its normalization function and search columns | Not yet stored | 2026-11-06 | Active |
-| `retail-prices-ingest` | Planned use in `retail.norm(text)` input cleaning | Not yet stored | 2026-11-06 | Active |
-| `retail-receipts-import` | Planned cleaning of receipt line text | Not yet stored | 2026-11-06 | Active |
-| `taxonomy` | Planned cleaning of category and label text | Not yet stored | 2026-11-06 | Active |
+| Consumer Repository | Usage Context | Registered Since | Status |
+|---|---|---|---|
+| `canonical-products` | Used in its normalization function and search columns | 2026-11-06 | Active |
+| `retail-prices-ingest` | Used in `retail.norm(text)` input cleaning | 2026-11-06 | Active |
+| `retail-receipts-import` | Cleaning of receipt line text | 2026-11-06 | Active |
+| `taxonomy` | Cleaning of category and label text | 2026-11-06 | Active |
 
 ### Registration Process
 
-New consumers must register before using the function in persistent storage or indexes:
+New consumers must register before using the function:
 1. Submit an intake note to `common/docs/handovers/` naming the service, repository path, intended usage, and affected database objects.
 2. The `common` custodian adds the service to the table above and publishes an updated contract release.
 
