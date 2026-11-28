@@ -1,6 +1,6 @@
 # Role matrix
 
-Names are proposed until the owner confirms them.
+Names confirmed by the owner on 2026-11-28.
 
 ## Roles
 

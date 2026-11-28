@@ -10,7 +10,7 @@ companions:
   - _bmad-output/backlog/epic-nologin-roles-access/role-matrix.md
 after: []
 assignee: ""
-refined: false
+refined: true
 risk: high
 ---
 
@@ -31,7 +31,7 @@ R2 (agent-reference "Tables and views"): The `common` reference for agents is ve
 R3 (agent-reference "How access works"): No provisioning or deployment step creates or changes an object owned by `common`; tests build their own stand-in for `common` in a throwaway database.
 R4 (roles-template "The model"): The owner, groups and logins of `role-matrix.md` exist; groups are `NOLOGIN` and own nothing, logins hold no object privilege of their own, memberships are `INHERIT TRUE, SET FALSE`, and the owner runs only migrations and administration.
 R5 (roles-template "Checklist"): Migrations grant each privilege to a group explicitly, no default privileges remain, `PUBLIC` holds nothing on project tables, functions and procedures, and the curation procedures and functions reaching outside the schema run as the owner with a pinned `search_path`.
-R6 (roles-template "Checklist"): A test compares the privileges of each group with `role-matrix.md` and fails on any extra or missing right.
+R6 (roles-template "Checklist"): A test compares the privileges of each group with `role-matrix.md` and fails on any extra or missing right; migrations in tests run as a non-superuser owner, and behavior is checked through temporary logins with the same memberships as the real ones.
 R7 (owner 2026-11-28): A reference for agents describes the published feed interface (objects, group, results, guarantees, dated changes) and replaces `receipt_feed_v1.md`; each statement is checked against the migrated database.
 R8 (owner 2026-11-28): The live database moves to the new roles with the service and the Resolver keeping their access throughout; shown by a processed receipt, a Resolver-side read and a catalog query after the switch.
 
@@ -70,8 +70,9 @@ R8 (owner 2026-11-28): The live database moves to the new roles with the service
 - Decision: 2026-11-28: `common_reader` granted live to `rri_dev_writer`, `rri_dev_developer`, `rri_dev_owner` with `INHERIT TRUE, SET FALSE` (owner approved; checked in the catalog: all six relations readable, no write on `chains_v1`).
 - Decision: 2026-11-28: Tracer bullet is entry 1, access to `common` through its group.
 - Decision: 2026-11-28: No closing refactor sweep for a three-entry epic.
-- Assumption: The exact names in `role-matrix.md`, including the renamed logins; the Resolver's login `resolver_dev_reader` keeps its name.
-- Assumption: The workstation login leaves the owner role and gets the reader and editor groups; no test login on srv22 (recommended 2026-11-28, answered "per the template").
+- Decision: 2026-11-28: Names in `role-matrix.md` confirmed, including renaming the three logins; the Resolver's login `resolver_dev_reader` keeps its name (owner).
+- Decision: 2026-11-28: The workstation login leaves the owner role and gets the reader and editor groups (owner).
+- Decision: 2026-11-28: No tester login; tests in Docker create their own temporary logins (owner).
 - Decision: 2026-11-28: Integration tests run against PostgreSQL in Docker on the development workstation (owner).
 - Open question: `uuid-ossp` (owned by `postgres`, in `public`) is called by the item key and is not in the interface of `common`, while the owner's `USAGE` on `public` will come only from `common_reader`. Entry 2 records who provisions it and how the privilege test treats it.
 - Open question: Wording of the `AGENTS.md` rules on vendored contracts and semver, agreed with the owner in entry 1 (contracts of `common`) and entry 2 (own reference).
