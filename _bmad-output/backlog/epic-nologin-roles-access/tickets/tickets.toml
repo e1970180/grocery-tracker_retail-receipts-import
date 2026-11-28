@@ -1,0 +1,32 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Common is used through its group and its reference"
+description = "Vendors the common reference in docs/contracts/, removes the five common contracts and the chains_v1 consumer contract, stops provisioning from creating common objects, moves the chain reference DDL to a test stand-in, and documents common_reader membership."
+verify = "Check suite passes on a fresh throwaway server; provisioning run there creates no common object; no link to a removed contract remains."
+covers = ["R1", "R2", "R3"]
+after = []
+hitl = true
+risk = "high"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Own objects are reached only through project groups, described in a reference"
+description = "Adds the migration with explicit group grants, PUBLIC revokes and owner-run functions, rewrites provisioning for the new roles, removes default privileges and after-migrate.sql, adds the privilege matrix test, and replaces receipt_feed_v1.md with a reference for agents."
+verify = "On a fresh throwaway server the privilege test matches role-matrix.md, writer, feed reader, reader and editor logins do their jobs and are refused anything else, and each reference statement is confirmed by a query."
+covers = ["R4", "R5", "R6", "R7"]
+after = [1]
+hitl = true
+risk = "high"
+
+[[entry]]
+id = 3
+type = "story"
+title = "The live database runs on the new roles"
+description = "With owner approval for each write: renames owner and logins, creates groups and memberships, applies the migration, updates .env files, hands the Resolver its reference and membership, then removes old direct grants and default privileges; asks common to remove the grants it issued directly."
+verify = "After the switch the service processes a receipt, the Resolver reads the feed, and a catalog query matches role-matrix.md with no direct object privilege on a project login."
+covers = ["R8"]
+after = [2]
+hitl = true
+risk = "high"
