@@ -3,7 +3,7 @@ title: 'Own objects are reached only through project groups, described in a refe
 type: chore
 ticket: '2'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '4ce7fbef1b7d294f6094de106a938db0658cdccc'
 route: full
 route_source: auto

@@ -21,13 +21,24 @@ hitl = true
 risk = "high"
 
 [[entry]]
+id = 5
+type = "story"
+title = "The switch runbook and the docs match the server check"
+description = "Applies the documentation findings left open by entry 2's code review, as part of the owner's rework of the docs. Runbook: steps 7 and 9 name every row the server check is expected to report before entry 4 (the default-grant rows, the owner membership with SET TRUE, rri_dev_developer's memberships in the owner, reader and editor groups) and the DIFFERS verdict they cause; the reverse of step 2 returns the server clone to a branch, not a detached HEAD; the reverse of step 8 is written as statements; a step sends the new reference to the Resolver. docs/deployment.md states the owner's ledger access and rights correctly. README.md keeps a short summary and links to the normative role table instead of a copy. No change in src/, migrations/ or tests."
+verify = "A dry read of the runbook against the server check's output on the provisioned Docker container, rehearsed as in entry 2, finds every reported row named as expected; each reverse step is a runnable statement; README.md holds no copy of the role table; no link to a replaced contract appears."
+covers = ["R4", "R8"]
+after = [2]
+hitl = true
+risk = "medium"
+
+[[entry]]
 id = 3
 type = "story"
 title = "The live database runs on the new roles"
 description = "With owner approval for each write, in this order: stop the service; rename the owner and service logins; create the groups, grant them database CONNECT and grant memberships; migrate as the new owner; update .env; start; verify; only then revoke old direct grants and default privileges. Reverse statements are ready before the first step. The Resolver gets its group membership before any revoke and receives the new reference. rri_dev_developer loses the owner membership and gets the reader and editor groups; its ownership, database rights and taxonomy grants stay untouched. Asks common to remove the grants it issued directly to this project, not those taxonomy relies on. No deploy or migrate happens on srv22 between entry 2 reaching main and this switch."
 verify = "After the switch the service processes a receipt, the Resolver reads the feed, no pg_default_acl row of this project remains, and a catalog query matches role-matrix.md for every role except the not yet renamed workstation login."
 covers = ["R1", "R4", "R8"]
-after = [2]
+after = [5]
 hitl = true
 risk = "high"
 
