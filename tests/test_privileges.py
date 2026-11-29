@@ -136,6 +136,21 @@ def test_no_default_grants_remain(receipts_conn: Conn) -> None:
     assert default_acl_rows(receipts_conn) == []
 
 
+def test_a_default_grant_by_the_owner_is_reported(receipts_conn: Conn) -> None:
+    # Rolled back: it proves the check above can fail, and leaves no default grant behind.
+    with receipts_conn.transaction(force_rollback=True):
+        receipts_conn.execute(
+            sql.SQL("ALTER DEFAULT PRIVILEGES FOR ROLE {} GRANT SELECT ON TABLES TO {}").format(
+                sql.Identifier(OWNER), sql.Identifier(READER)
+            )
+        )
+        defaults = default_acl_rows(receipts_conn)
+        assert defaults == [(OWNER, "")]
+        _, ok = report(set(), set(), defaults, set(), set())
+        assert not ok
+    assert default_acl_rows(receipts_conn) == []
+
+
 def test_curation_and_item_key_run_as_owner_with_a_pinned_path(receipts_conn: Conn) -> None:
     security = routine_security(receipts_conn)
     for routine in OWNER_RUN_ROUTINES:
