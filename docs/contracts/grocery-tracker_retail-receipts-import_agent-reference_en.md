@@ -14,7 +14,6 @@ What an agent may read in the published objects of `retail-receipts-import`, thr
 
 - The views run with the rights of their owner (`security_invoker` is false), so a reader needs no right on the tables behind them.
 - A login without the membership is refused at connecting or at the first read with the condition name `insufficient_privilege`. Any insert, update or delete through a view, and any read of a table of `retail_receipts_import`, fails with `insufficient_privilege`.
-- On srv22 the roles keep their earlier names until the live database is switched to these groups; until then the Resolver's login `resolver_dev_reader` holds direct grants on the same four views.
 - A consumer never changes these objects or their rows. For a change, turn to the owner of `retail-receipts-import` and say what is needed and why; the owner decides. Rely only on what is published now.
 
 ## Views
@@ -132,5 +131,5 @@ What changed in the published interface, removals included. Each entry is dated.
 The first entry of this list. It records what is published on this date; it replaces the semver contract `receipt_feed_v1` 1.2.0, whose content it carries over.
 
 - Published on this date: the views `resolver_v1.feed`, `resolver_v1.receipts`, `resolver_v1.receipt_lines` and `resolver_v1.receipt_settlements`, with the feed event `corrected`; the group `receipts-import_feed_reader`.
-- Changed: access is a membership in `receipts-import_feed_reader` instead of grants to the Resolver's login.
+- Changed: access is a membership in `receipts-import_feed_reader` instead of grants to the Resolver's login. On srv22 the switch was made on this date: `resolver_dev_reader` is a member of the group, and its direct grants on the views, the schema and the database are removed.
 - Removed in this entry: `canonical-products` is no longer listed as a consumer.

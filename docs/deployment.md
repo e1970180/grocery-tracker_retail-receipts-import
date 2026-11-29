@@ -32,11 +32,11 @@ tables they change or on `common`'s routines. No role may connect to any other d
 from the owner, which writes the migrations ledger through `migrate`, no role may update or
 delete a receipt directly or touch the ledger.
 
-On srv22 the roles keep their earlier names (`rri_dev_owner`, `rri_dev_writer`,
-`rri_dev_developer`) and their direct grants until the live database is switched with
-[deploy/switch-to-group-roles.md](deploy/switch-to-group-roles.md). Until then, nothing from
-`main` that contains migration `0009` is deployed or migrated there: `0009` fails where the groups
-do not exist.
+srv22 was switched to these roles on 2026-11-29 with
+[deploy/switch-to-group-roles.md](deploy/switch-to-group-roles.md). Its workstation login still
+has the earlier name `rri_dev_developer`, with the reader, editor and `common_reader` memberships
+of `receipts-import_workstation`. It cannot insert receipts, so the service's `RRI_DB_USER` on the
+home server must stay `receipts-import_service`, also when the server's `.env` is rewritten.
 
 Only the home server holds the service's password. Every write through the workstation login
 changes live data.

@@ -107,7 +107,7 @@ Telegram -> Очередь SQLite -> Загрузка файла -> Проход
 
 Кратко: группа `receipts-import_writer` даёт сервису (`receipts-import_service`) чтение и вставку чеков; `receipts-import_reader` и `receipts-import_editor` дают рабочей станции (`receipts-import_workstation`) чтение и исправление через процедуры; `receipts-import_feed_reader` даёт логину Resolver (`resolver_dev_reader`) чтение ленты, см. [справочник интерфейса](docs/contracts/grocery-tracker_retail-receipts-import_agent-reference_en.md#how-access-works). Полная нормативная таблица ролей — в [`docs/deployment.md`](docs/deployment.md#roles).
 
-На srv22 роли сохраняют прежние имена (`rri_dev_owner`, `rri_dev_writer`, `rri_dev_developer`) и прямые права до переключения живой базы по [`docs/deploy/switch-to-group-roles.md`](docs/deploy/switch-to-group-roles.md).
+Живая база на srv22 переведена на эти роли 2026-11-29 по [`docs/deploy/switch-to-group-roles.md`](docs/deploy/switch-to-group-roles.md). Только логин рабочей станции пока называется по-старому, `rri_dev_developer`. Членства у него уже те же, что у `receipts-import_workstation`.
 
 ### Одно окружение
 
@@ -238,8 +238,6 @@ ready: database=postgresql://receipts-import_service@192.168.100.218:5432/grocer
 git pull --ff-only
 docker compose build
 # Если обновление включает новые миграции: выполните шаг 4 (migrate).
-# На srv22 код с миграцией 0009 не разворачивается и не мигрируется до переключения ролей
-# (docs/deploy/switch-to-group-roles.md): без групп миграция 0009 падает.
 docker compose up -d
 ```
 
