@@ -12,6 +12,7 @@ companions:
 after: []
 assignee: ""
 refined: true
+status: in-progress
 risk: high
 ---
 
@@ -80,7 +81,8 @@ R8 (owner 2026-11-28): The live database moves to the new roles; the service may
 - Decision: 2026-11-28: No tester login; tests in Docker create their own temporary logins (owner).
 - Decision: 2026-11-28: Integration tests run against PostgreSQL in Docker on the development workstation (owner).
 - Decision: 2026-11-28: `uuid-ossp` stays an admin-provisioned extension in `public`: provisioning and test setup create it before migrations, the owner reaches it through `common_reader` schema usage and `PUBLIC` execute, and the privilege test does not count extension objects (technical choice; matches the live state).
-- Open question: Wording of the `AGENTS.md` rules on vendored contracts and semver, agreed with the owner in entry 1 (contracts of `common`) and entry 2 (own reference).
+- Decision: 2026-11-28: `AGENTS.md` rule on vendored documents reworded in entry 1 to cover agent references (owner).
+- Open question: Wording of the `AGENTS.md` semver rule for the own reference, agreed with the owner in entry 2.
 - Decision: 2026-11-28: The pending changes to the five files in `docs/contracts/external/` were committed on their own before entry 1 removes the files (owner).
 - Decision: 2026-11-28: `taxonomy` moves to another owner first, then `rri_dev_developer` is renamed (owner). Found in review: that login owns the `taxonomy` schema. The wait is isolated in entry 4 so the service switch does not depend on another project.
 - Decision: 2026-11-28: The service may be stopped briefly during the switch (owner).

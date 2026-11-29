@@ -3,7 +3,7 @@ title: 'Common is used through its group and its reference'
 type: chore
 ticket: '1'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: 'baeca914bdc392c177132056be14ae1b7abfb431'
 route: full
 route_source: auto
