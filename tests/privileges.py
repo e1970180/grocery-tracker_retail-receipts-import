@@ -20,8 +20,8 @@ EDITOR = "receipts-import_editor"
 SERVICE = "receipts-import_service"
 WORKSTATION = "receipts-import_workstation"
 RESOLVER_LOGIN = "resolver_dev_reader"
+COMMON_READER = "common_reader"
 GROUPS = (WRITER, FEED_READER, READER, EDITOR)
-LOGINS = (OWNER, SERVICE, WORKSTATION, RESOLVER_LOGIN)
 
 SCHEMA = "retail_receipts_import"
 RESOLVER_SCHEMA = "resolver_v1"
@@ -61,6 +61,19 @@ def _expected() -> frozenset[Privilege]:
 
 
 EXPECTED = _expected()
+
+# (group, member) for every membership of the table; each is INHERIT TRUE, SET FALSE.
+EXPECTED_MEMBERSHIPS = frozenset(
+    {
+        (COMMON_READER, OWNER),
+        (WRITER, SERVICE),
+        (COMMON_READER, SERVICE),
+        (READER, WORKSTATION),
+        (EDITOR, WORKSTATION),
+        (COMMON_READER, WORKSTATION),
+        (FEED_READER, RESOLVER_LOGIN),
+    }
+)
 
 # One row per right held on the database, schema public, the project schemas, and every
 # relation, column and routine in them. An object's owner holds its rights implicitly, so those
@@ -135,18 +148,32 @@ def actual_privileges(conn: psycopg.Connection[Any]) -> frozenset[Privilege]:
     return frozenset((str(g), str(o), str(p), bool(x)) for g, o, p, x in rows)
 
 
-def memberships(conn: psycopg.Connection[Any]) -> set[tuple[str, str, bool, bool]]:
-    """(group, member, inherit, set) for every membership a project role takes part in."""
+Membership = tuple[str, str, bool, bool]
+
+
+def memberships(conn: psycopg.Connection[Any]) -> set[Membership]:
+    """(group, member, inherit, set) for every membership this project grants.
+
+    That is any membership in a project role, and a project role's membership in common_reader.
+    A login's memberships in other projects' groups are theirs to judge, not this check's.
+    """
     rows = conn.execute(
         r"SELECT g.rolname, m.rolname, am.inherit_option, am.set_option"
         r" FROM pg_auth_members am"
         r" JOIN pg_roles g ON g.oid = am.roleid"
         r" JOIN pg_roles m ON m.oid = am.member"
-        r" WHERE g.rolname LIKE 'receipts-import\_%%' OR m.rolname LIKE 'receipts-import\_%%'"
-        r" OR m.rolname = %s",
-        (RESOLVER_LOGIN,),
+        r" WHERE g.rolname LIKE 'receipts-import\_%%'"
+        r" OR (g.rolname = %s AND m.rolname LIKE 'receipts-import\_%%')",
+        (COMMON_READER,),
     ).fetchall()
     return {(str(g), str(m), bool(i), bool(s)) for g, m, i, s in rows}
+
+
+def existing_roles(conn: psycopg.Connection[Any]) -> set[str]:
+    """The roles of the membership table that exist on this server."""
+    names = sorted({name for pair in EXPECTED_MEMBERSHIPS for name in pair})
+    rows = conn.execute("SELECT rolname FROM pg_roles WHERE rolname = ANY(%s)", (names,))
+    return {str(row[0]) for row in rows.fetchall()}
 
 
 def default_acl_rows(conn: psycopg.Connection[Any]) -> list[tuple[str, str]]:
@@ -182,28 +209,48 @@ def compare(conn: psycopg.Connection[Any]) -> tuple[set[Privilege], set[Privileg
     return set(EXPECTED - actual), set(actual - EXPECTED)
 
 
+def report(
+    missing: set[Privilege],
+    extra: set[Privilege],
+    defaults: list[tuple[str, str]],
+    found: set[Membership],
+    roles: set[str],
+) -> tuple[list[str], bool]:
+    """The check's lines and verdict. A login not created yet is no missing membership."""
+    pairs = {(group, member) for group, member, _, _ in found}
+    absent = {p for p in EXPECTED_MEMBERSHIPS - pairs if p[0] in roles and p[1] in roles}
+    lines = [f"missing: {row}" for row in sorted(missing)]
+    lines += [f"extra: {row}" for row in sorted(extra)]
+    lines += [f"default grant: {row}" for row in defaults]
+    lines += [f"missing membership: {member} in {group}" for group, member in sorted(absent)]
+    unexpected = []
+    for group, member, inherit, set_ in sorted(found):
+        line = f"membership: {member} in {group} inherit={inherit} set={set_}"
+        if (group, member) not in EXPECTED_MEMBERSHIPS:
+            unexpected.append(line)
+            line += " (not in the table)"
+        elif (inherit, set_) != (True, False):
+            unexpected.append(line)
+        lines.append(line)
+    ok = not (missing or extra or defaults or absent or unexpected)
+    lines.append("matches the matrix" if ok else "DIFFERS from the matrix")
+    return lines, ok
+
+
 def main() -> int:
     """Prints every difference from the matrix; the DSN is never printed."""
     dsn = os.environ.get("RRI_CHECK_DATABASE_URL")
     if not dsn:
         print("RRI_CHECK_DATABASE_URL is not set")
         return 2
-    with psycopg.connect(dsn, autocommit=True, connect_timeout=10) as conn:
-        conn.read_only = True
+    # The server enforces read-only: psycopg's read_only does not apply to autocommit sessions.
+    options = "-c default_transaction_read_only=on"
+    with psycopg.connect(dsn, autocommit=True, connect_timeout=10, options=options) as conn:
         missing, extra = compare(conn)
-        defaults = default_acl_rows(conn)
-        found = memberships(conn)
-    for row in sorted(missing):
-        print("missing:", row)
-    for row in sorted(extra):
-        print("extra:", row)
-    for default in defaults:
-        print("default grant:", default)
-    for group, member, inherit, set_ in sorted(found):
-        print(f"membership: {member} in {group} inherit={inherit} set={set_}")
-    unsafe = [m for m in found if (m[2], m[3]) != (True, False)]
-    ok = not (missing or extra or defaults or unsafe)
-    print("matches the matrix" if ok else "DIFFERS from the matrix")
+        lines, ok = report(
+            missing, extra, default_acl_rows(conn), memberships(conn), existing_roles(conn)
+        )
+    print("\n".join(lines))
     return 0 if ok else 1
 
 

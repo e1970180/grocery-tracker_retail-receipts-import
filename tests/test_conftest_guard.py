@@ -37,6 +37,8 @@ class _RecordingConnection:
 
     databases: set[str] = field(default_factory=set)
     roles: set[str] = field(default_factory=set)
+    nologin: set[str] = field(default_factory=set)
+    members: set[tuple[str, str]] = field(default_factory=set)
     dbname: str = "rri_test"
     statements: list[str] = field(default_factory=list)
     autocommit: bool = True
@@ -56,8 +58,11 @@ class _RecordingConnection:
         self.statements.append(text)
         if "pg_database" in text:
             return _Result((1,) if params[0] in self.databases else None)
+        if "pg_auth_members" in text:
+            return _Result((1,) if (params[0], params[1]) in self.members else None)
         if "pg_roles" in text:
-            return _Result((1,) if params[0] in self.roles else None)
+            name = params[0]
+            return _Result((name not in self.nologin,) if name in self.roles else None)
         return _Result(None)
 
 
@@ -110,20 +115,28 @@ def test_existing_group_is_reused_not_changed() -> None:
     assert f'GRANT USAGE ON SCHEMA public TO "{COMMON_READER}"' in conn.statements
 
 
-def test_missing_project_roles_are_created_without_login() -> None:
+def test_missing_project_roles_are_created_and_only_the_owner_logs_in() -> None:
     conn = _RecordingConnection(roles={COMMON_READER})
     _prepare(conn)
-    for name in (OWNER, *GROUPS):
+    for name in GROUPS:
         assert f'CREATE ROLE "{name}" NOLOGIN' in conn.statements
+    assert [s for s in conn.statements if s.startswith(f'CREATE ROLE "{OWNER}" LOGIN PASSWORD ')]
 
 
-def test_existing_project_roles_are_reused_not_changed() -> None:
-    conn = _RecordingConnection(roles={COMMON_READER, OWNER, *GROUPS})
+def test_an_owner_that_cannot_log_in_is_refused_not_altered() -> None:
+    conn = _RecordingConnection(roles={COMMON_READER, OWNER}, nologin={OWNER})
+    with pytest.raises(pytest.fail.Exception, match="recreate the throwaway server"):
+        _prepare(conn)
+    assert not [s for s in conn.statements if s.startswith("ALTER ROLE")]
+
+
+def test_existing_project_roles_and_memberships_are_reused_not_changed() -> None:
+    conn = _RecordingConnection(
+        roles={COMMON_READER, OWNER, *GROUPS}, members={(COMMON_READER, OWNER)}
+    )
     _prepare(conn)
-    changes = [
-        s for s in conn.statements if s.startswith(("CREATE ROLE", "ALTER ROLE", "DROP ROLE"))
-    ]
-    assert changes == []
+    changes = ("CREATE ROLE", "ALTER ROLE", "DROP ROLE", f'GRANT "{COMMON_READER}"')
+    assert [s for s in conn.statements if s.startswith(changes)] == []
 
 
 def test_public_loses_connect_and_schema_public_as_on_the_live_server() -> None:

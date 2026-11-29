@@ -24,6 +24,8 @@ REPO = Path(__file__).resolve().parents[1]
 LIVE_DATABASE = "grocery-tracker-dev"
 # The group through which common grants its interface; tests stand in for it on their own server.
 COMMON_READER = "common_reader"
+# The owner's password on throwaway servers only; CI trusts every login, a local server may not.
+OWNER_TEST_PASSWORD = "rri-test-owner"
 # Shared routines that migrations call, as the live server deparses them.
 PUBLIC_ROUTINES_DIR = REPO / "tests" / "fixtures" / "public_routines"
 PUBLIC_ROUTINES = ("unaccent_grocery_tracker", "sanitize_text")
@@ -132,19 +134,37 @@ def _create_project_roles(conn: Conn) -> None:
     """Provisions the owner and the groups as the admin does, so migrations meet live conditions.
 
     Like the live server, PUBLIC may neither connect nor use schema public: every right a test
-    login exercises must then come from a group. Roles that already exist are reused unchanged.
+    login exercises must then come from a group. Roles and memberships that already exist are
+    reused unchanged.
     """
     database = sql.Identifier(conn.info.dbname)
     conn.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(database))
     conn.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC")
-    for name in (OWNER, *GROUPS):
+    owner = conn.execute("SELECT rolcanlogin FROM pg_roles WHERE rolname = %s", (OWNER,))
+    found = owner.fetchone()
+    if found is None:
+        conn.execute(
+            sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                sql.Identifier(OWNER), sql.Literal(OWNER_TEST_PASSWORD)
+            )
+        )
+    elif not found[0]:
+        # Altering it would change a role the tests may not have created.
+        pytest.fail(f"{OWNER} exists without LOGIN; recreate the throwaway server")
+    for name in GROUPS:
         if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (name,)).fetchone() is None:
             conn.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(name)))
-    conn.execute(
-        sql.SQL("GRANT {} TO {} WITH INHERIT TRUE, SET FALSE").format(
-            sql.Identifier(COMMON_READER), sql.Identifier(OWNER)
-        )
+    member = conn.execute(
+        "SELECT 1 FROM pg_auth_members"
+        " WHERE roleid = quote_ident(%s)::regrole AND member = quote_ident(%s)::regrole",
+        (COMMON_READER, OWNER),
     )
+    if member.fetchone() is None:
+        conn.execute(
+            sql.SQL("GRANT {} TO {} WITH INHERIT TRUE, SET FALSE").format(
+                sql.Identifier(COMMON_READER), sql.Identifier(OWNER)
+            )
+        )
     conn.execute(
         sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
             database, sql.SQL(", ").join(sql.Identifier(g) for g in GROUPS)
@@ -163,15 +183,16 @@ def _prepare_test_database(conn: Conn) -> None:
 
 
 def apply_as_owner(conn: Conn, directory: Path) -> list[str]:
-    """Applies migrations as the non-superuser owner, as the deployment does.
+    """Applies migrations over the owner's own login, as the deployment does.
 
-    A superuser run would hide a missing right and leave the ledger owned by the superuser.
+    A superuser run would hide a missing right and leave the ledger owned by the superuser; a
+    real session also proves the owner connects through common_reader. `conn` is the admin's,
+    kept in the signature so callers name the database they prepared.
     """
-    conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(OWNER)))
-    try:
-        return apply_migrations(conn, directory)
-    finally:
-        conn.execute("RESET ROLE")
+    dsn = make_conninfo(_test_dsn(), user=OWNER, password=OWNER_TEST_PASSWORD)
+    with psycopg.connect(dsn, autocommit=True, connect_timeout=10) as owner:
+        assert owner.info.dbname == conn.info.dbname
+        return apply_migrations(owner, directory)
 
 
 @contextmanager

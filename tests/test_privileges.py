@@ -9,6 +9,7 @@ from pathlib import Path
 import psycopg
 import pytest
 from psycopg import errors, sql
+from psycopg.conninfo import make_conninfo
 
 from retail_receipts_import.adapters.postgres.receipts import WriteKind, write_receipt
 from retail_receipts_import.domain.receipt import (
@@ -19,12 +20,11 @@ from retail_receipts_import.domain.receipt import (
     telegram_source,
 )
 from retail_receipts_import.migrate import MigrationError
-from tests.conftest import COMMON_READER, REPO, apply_as_owner, temporary_login
+from tests.conftest import COMMON_READER, REPO, _test_dsn, apply_as_owner, temporary_login
 from tests.privileges import (
     EDITOR,
     FEED_READER,
     GROUPS,
-    LOGINS,
     OWNER,
     OWNER_RUN_ROUTINES,
     READER,
@@ -34,7 +34,10 @@ from tests.privileges import (
     actual_privileges,
     compare,
     default_acl_rows,
+    existing_roles,
+    main,
     memberships,
+    report,
     routine_security,
 )
 
@@ -92,19 +95,41 @@ def test_catalog_matches_role_matrix(receipts_conn: Conn) -> None:
     assert (missing, extra) == (set(), set())
 
 
-def test_no_login_holds_a_right_of_its_own(receipts_conn: Conn) -> None:
-    grantees = sorted({row[0] for row in actual_privileges(receipts_conn)})
-    logins = receipts_conn.execute(
-        "SELECT rolname FROM pg_roles WHERE rolcanlogin AND rolname = ANY(%s)", (grantees,)
-    ).fetchall()
-    assert logins == []
-    assert not set(grantees) & set(LOGINS)
-
-
 def test_memberships_inherit_and_never_allow_set_role(receipts_conn: Conn) -> None:
     found = memberships(receipts_conn)
     assert (COMMON_READER, OWNER, True, False) in found
     assert {(inherit, set_) for _, _, inherit, set_ in found} == {(True, False)}
+
+
+def test_memberships_of_a_temporary_login_are_seen(receipts_conn: Conn) -> None:
+    with temporary_login(receipts_conn, WRITER) as login:
+        name = login.info.user
+        assert (WRITER, name, True, False) in memberships(receipts_conn)
+        _, ok = report(set(), set(), [], memberships(receipts_conn), existing_roles(receipts_conn))
+        assert not ok
+
+
+def test_the_server_check_matches_a_migrated_database(
+    receipts_conn: Conn, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("RRI_CHECK_DATABASE_URL", _test_dsn())
+    assert main() == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "matches the matrix"
+
+
+def test_a_login_without_a_group_cannot_connect(receipts_conn: Conn) -> None:
+    name = f"rri_test_login_{uuid.uuid4().hex[:12]}"
+    password = uuid.uuid4().hex
+    role = sql.Identifier(name)
+    receipts_conn.execute(
+        sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(role, sql.Literal(password))
+    )
+    try:
+        dsn = make_conninfo(_test_dsn(), user=name, password=password)
+        with pytest.raises(psycopg.OperationalError, match="permission denied for database"):
+            psycopg.connect(dsn, connect_timeout=10).close()
+    finally:
+        receipts_conn.execute(sql.SQL("DROP ROLE {}").format(role))
 
 
 def test_no_default_grants_remain(receipts_conn: Conn) -> None:

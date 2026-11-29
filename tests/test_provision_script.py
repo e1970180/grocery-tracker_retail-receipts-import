@@ -30,7 +30,9 @@ def test_groups_cannot_log_in_and_logins_can() -> None:
 
 
 def test_every_membership_inherits_and_forbids_set_role() -> None:
-    memberships = [s for s in STATEMENTS if re.match(r'GRANT "[^"]+"(, "[^"]+")* TO ', s)]
+    # A membership GRANT names roles, an object GRANT names privileges; catch either spelling.
+    privilege = r"(ALL|CONNECT|CREATE|DELETE|EXECUTE|INSERT|SELECT|TEMP|TEMPORARY|UPDATE|USAGE)\b"
+    memberships = [s for s in STATEMENTS if re.match(rf"GRANT (?!{privilege})", s)]
     assert memberships == [
         f'GRANT "receipts-import_writer" TO "{SERVICE}" WITH INHERIT TRUE, SET FALSE',
         f'GRANT "receipts-import_reader", "receipts-import_editor" TO "{WORKSTATION}"'
@@ -39,7 +41,7 @@ def test_every_membership_inherits_and_forbids_set_role() -> None:
 
 
 def test_only_groups_connect_and_no_default_grants_are_set() -> None:
-    connect = [s for s in STATEMENTS if s.startswith("GRANT CONNECT")]
+    connect = [s for s in STATEMENTS if re.match(r"GRANT .* ON DATABASE ", s)]
     assert connect == [f'GRANT CONNECT ON DATABASE :"db" TO {", ".join(_quoted(GROUPS))}']
     assert 'REVOKE ALL ON DATABASE :"db" FROM PUBLIC' in STATEMENTS
     assert "REVOKE ALL ON SCHEMA public FROM PUBLIC" in STATEMENTS
