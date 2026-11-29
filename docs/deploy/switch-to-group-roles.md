@@ -22,14 +22,26 @@ SELECT rolname, left(rolpassword, 14) FROM pg_authid
 WHERE rolname IN ('rri_dev_owner', 'rri_dev_writer');
 ```
 
-Authentication rules that name a role stop matching it after the rename. On the database host,
-list every line of `pg_hba.conf` (and every `.pgpass` entry on the clients) that names
-`rri_dev_owner` or `rri_dev_writer`; step 3 adds the same lines for the new names:
+Authentication rules match a role by name: a plain name, a `+group` naming a renamed role, or a
+`/regex` stop matching after the rename. Save, for each of `rri_dev_owner`, `rri_dev_writer`,
+`rri_dev_developer` and `resolver_dev_reader`, every rule that matches it, in the order the
+server checks them (`\set r rri_dev_owner`, run the query, then the next name). A rule whose
+`pg_hba.conf` line reads `@file` shows that file's names here; the name is changed in that file.
+`SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL;` must return no row, else stop.
+List every `.pgpass` entry on the clients that names `rri_dev_owner` or `rri_dev_writer` too.
 
 ```sql
-SELECT line_number, type, database, user_name, address, auth_method
-FROM pg_hba_file_rules
-WHERE user_name && ARRAY['rri_dev_owner', 'rri_dev_writer'];
+SELECT type, database, address, netmask, auth_method, options,
+       file_name, line_number, user_name
+FROM pg_hba_file_rules h
+WHERE error IS NULL AND EXISTS (
+  SELECT 1 FROM unnest(h.user_name) u
+  WHERE u IN ('all', :'r')
+     OR (u LIKE '/%' AND :'r' ~ substr(u, 2))
+     OR (u LIKE '+%' AND EXISTS (
+           SELECT 1 FROM pg_roles g
+           WHERE g.rolname = substr(u, 2) AND pg_has_role(:'r', g.oid, 'MEMBER'))))
+ORDER BY rule_number;
 ```
 
 The owner will connect through `common_reader`, so that group must hold CONNECT; expect `t`:
@@ -141,9 +153,15 @@ ALTER ROLE rri_dev_writer RENAME TO "receipts-import_service";
 For a role whose password step 0 did not show as SCRAM, set a new one now
 (`\password "receipts-import_developer"` or `\password "receipts-import_service"`).
 
-For every `pg_hba.conf` line step 0 listed, add the same line with the new name beside it
-(`"receipts-import_developer"`, `"receipts-import_service"`), then `SELECT pg_reload_conf();`.
-Update `.pgpass` entries the same way. The old lines stay until step 9 passes.
+For every rule step 0 listed that names an old role, by name, as `+rri_dev_owner`, as
+`+rri_dev_writer` or by a `/regex`, add the same line just below it with the new name
+(`"receipts-import_developer"` or `+"receipts-import_developer"`, and likewise for
+`"receipts-import_service"`); for an `@file` rule add the new name to that file. Then
+`SELECT pg_reload_conf();` and run the step 0 query again with `\set r receipts-import_developer`,
+`\set r receipts-import_service`, `\set r rri_dev_developer` and `\set r resolver_dev_reader`.
+For each login, the first six columns must equal, row for row, what step 0 saved for its old
+name; else fix the lines before going on. Update `.pgpass` entries the same way. The old lines
+stay until step 9 passes.
 
 Reverse:
 
@@ -295,7 +313,9 @@ which must now report no missing row, no default grant and every membership
 `inherit=True set=False`. The only extra rows it may still report are the direct grants on the
 database or schema `public` that step 0 recorded with a `common` role as grantor; they pass to
 `common` as a request below, and the switch is done when nothing else differs. Until then, keep
-the reverse statements ready. Then remove the old `pg_hba.conf` lines and reload.
+the reverse statements ready. Then remove the old `pg_hba.conf` lines and reload, and run the
+step 0 query for the four logins once more: steps 4 and 8 changed memberships, so a `+group` rule
+may now match a login or stop matching it. Any row that differs from step 3 goes to the owner.
 
 ## Requests to other owners
 
