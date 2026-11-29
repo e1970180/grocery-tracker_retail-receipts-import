@@ -59,7 +59,7 @@ R8 (owner 2026-11-28): The live database moves to the new roles; the service may
 - Out: feed access for `canonical-products`.
 - Out: removing the leftover `test_resolver_*` login roles on srv22 (separate approval).
 - Touch point: `grocery-tracker/common` — its groups and reference; owner of any grant it issued directly to this project's logins.
-- Touch point: `taxonomy` — owns its schema under the login `rri_dev_developer`; entry 4 waits until it has moved to another role (`taxonomy-owner-request.md`).
+- Touch point: `taxonomy` — previously owned its schema under the login `rri_dev_developer`; schema and objects moved to `taxonomy_developer` and `rri_dev_developer` is no longer used by `taxonomy` (`taxonomy-owner-request.md`). Remaining database `CREATE`/`TEMPORARY` rights and direct `common_developer` grants on `rri_dev_developer` are cleaned up in entries 3–4.
 - Touch point: Resolver — reads the feed; must move to the new reference and group.
 
 ## References
@@ -88,4 +88,4 @@ R8 (owner 2026-11-28): The live database moves to the new roles; the service may
 - Decision: 2026-11-28: `taxonomy` moves to another owner first, then `rri_dev_developer` is renamed (owner). Found in review: that login owns the `taxonomy` schema. The wait is isolated in entry 4 so the service switch does not depend on another project.
 - Decision: 2026-11-28: The service may be stopped briefly during the switch (owner).
 - Decision: 2026-11-28: `canonical-products` needs no access to the feed; the new reference does not list it as a consumer of this interface (owner).
-- Waits on `taxonomy` (another project) because: entry 4 renames the login that owns its schema.
+- Decision: 2026-11-29: `taxonomy` has moved off `rri_dev_developer` (live database `grocery-tracker-dev` shows `taxonomy` schema, 5 tables, and 6 functions owned by `taxonomy_developer`; owner confirmed `rri_dev_developer` is no longer used by `taxonomy`), so entry 4 is no longer blocked by `taxonomy` and waits only on entry 3 (owner).

@@ -52,4 +52,3 @@ covers = ["R4"]
 after = [3]
 hitl = true
 risk = "high"
-unknown = "Has taxonomy moved off the login rri_dev_developer (ownership, grants, database rights, connection settings)?"
