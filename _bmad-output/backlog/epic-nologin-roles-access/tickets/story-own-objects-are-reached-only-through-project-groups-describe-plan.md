@@ -147,3 +147,45 @@ Migrations in tests run under `SET ROLE` to the non-superuser owner rather than 
 **Manual checks:**
 - Second fresh container: `docker cp` the repo files in and run `psql -f docs/deploy/provision.sql` (passwords at the prompts, not through piped stdin); install the stand-in (both routine fixtures, `uuid-ossp`, `CREATE ROLE common_reader NOLOGIN`, its CONNECT on the db, USAGE on `public`, EXECUTE on both routines); `GRANT common_reader TO "receipts-import_developer", "receipts-import_service", "receipts-import_workstation" WITH INHERIT TRUE, SET FALSE`; `migrate` as the owner login; then `scratch/check_provisioned_privileges.py`: exact match, memberships `INHERIT TRUE, SET FALSE`.
 - Reference statements: one query per statement against the migrated Docker database.
+
+## Code Review
+
+### 2026-11-29
+
+**Code review complete.** 3 `decision-needed` (resolved: 2 to patch, 1 deferred), 16 `patch`, 1 `defer`, 14 rejected. Target: `4ce7fbe..163e6ab` (no `_bmad-output`); lenses blind-hunter, edge-case-hunter, verification-gap, intent-alignment (Opus 5.5 subagents).
+
+- [x] [Review][Patch] Membership set is never compared with the matrix (owner chose (a), 2026-11-29) — `memberships()` and `main()` check only `inherit/set`; a service without its writer membership, or with an extra group, still reports "matches the matrix". Options: (a) compare the memberships of roles that exist against an expected set, skipping absent logins (test DB, the workstation before entry 4); (b) keep the options-only check and say so in the runbook. Recommended: (a) — catches a wrong membership at step 9 for little code.
+- [x] [Review][Patch] Tests never migrate as an owner login (owner chose (a), 2026-11-29) — the fixture owner is `NOLOGIN` and migrations run through `SET ROLE` from a superuser. Options: (a) the fixture creates the owner as `LOGIN` and migrates over a real owner connection; (b) also add a CI step that runs `provision.sql` through psql in a container; (c) keep the manual check from this plan's Verification as the only evidence. Recommended: (a) — proves the owner connects through `common_reader` in CI without psql in CI.
+- [x] [Review][Defer] README duplicates the normative role table [README.md:104] — deferred: the owner will rework the documentation (2026-11-29). the two copies drift on the next role change. Options: (a) replace the README table with a short summary and the link; (b) keep both copies. Recommended: (a) — one source of truth.
+- [x] [Review][Patch] Live check is not read-only: psycopg ignores `read_only` on autocommit (confirmed by execution) [tests/privileges.py:191]
+- [x] [Review][Patch] Live check judges memberships this project does not own (every membership of `resolver_dev_reader` and of project logins, whatever the group) [tests/privileges.py:138]
+- [ ] [Review][Patch] Runbook step 7 "expected now" omits the default-grant rows, the owner membership with `SET TRUE` and the DIFFERS verdict [docs/deploy/switch-to-group-roles.md:233] — not applied: documentation left for the owner's rework (owner, 2026-11-29).
+- [ ] [Review][Patch] Runbook `pg_hba` pre-check misses `+role` and `@file` entries [docs/deploy/switch-to-group-roles.md:29] — not applied: documentation left for the owner's rework (owner, 2026-11-29). Must land before the live switch.
+- [x] [Review][Patch] No test of a login without membership being refused at connect [tests/test_privileges.py]
+- [ ] [Review][Patch] `default_acl_rows` has no positive control [tests/test_privileges.py] — not applied: a positive control needs `ALTER DEFAULT PRIVILEGES` in a test, which this plan forbids; needs an owner decision.
+- [ ] [Review][Patch] `memberships()` and the unsafe check never see a `SET TRUE` or `INHERIT FALSE` membership [tests/test_privileges.py] — partly applied: the verdict is a pure `report()` with unit tests for SET TRUE, INHERIT FALSE, lost and extra memberships; a SET TRUE grant against a real server is forbidden by this plan, so `memberships()` reading the wrong column stays uncovered.
+- [ ] [Review][Patch] Docs say no role touches the ledger and logins hold no rights, wrong for the owner [docs/deployment.md:30] — not applied: documentation left for the owner's rework (owner, 2026-11-29).
+- [ ] [Review][Patch] Reverse of step 2 leaves the server clone on a detached HEAD [docs/deploy/switch-to-group-roles.md:130] — not applied: documentation left for the owner's rework (owner, 2026-11-29).
+- [ ] [Review][Patch] Step 8 reverse is prose with examples, not statements [docs/deploy/switch-to-group-roles.md:283] — not applied: documentation left for the owner's rework (owner, 2026-11-29).
+- [ ] [Review][Patch] Runbook does not send the new reference to the Resolver [docs/deploy/switch-to-group-roles.md:300] — not applied: documentation left for the owner's rework (owner, 2026-11-29).
+- [x] [Review][Patch] Provision text tests use narrow patterns (unquoted membership, non-CONNECT database grants) [tests/test_provision_script.py:33]
+- [x] [Review][Patch] `test_no_login_holds_a_right_of_its_own` cannot fail: those logins do not exist in the test database [tests/test_privileges.py]
+- [x] [Review][Patch] `_create_project_roles` re-grants an existing membership, contrary to its docstring [tests/conftest.py:143]
+
+Rejected:
+- false: owner's CONNECT through `common_reader` is in common's contract (vendored reference, lines 10, 118, 129).
+- false: `_ACTUAL` skipping types; no migration creates a type, and table row types get no ACL from default privileges (executed check).
+- false: claim "compare every ACL"; types as above, global default ACLs of project roles are caught by `default_acl_rows`.
+- false: `canonical-products` login; step 0 lists every other grantee to the owner before step 1.
+- false: "To taxonomy: nothing"; the rename is entry 4.
+- false: AGENTS.md rule change unrecorded; recorded in this plan's owner decisions.
+- false: `RESET ROLE` in `finally` hides the error; Python chains the original exception.
+- false: editor test login without `common_reader`; a stricter login proves the procedures need no common membership.
+- false: PUBLIC revoke covers only existing routines; the catalog test flags any future PUBLIC EXECUTE.
+- false: `receipt_feed_v1.md` links in `_bmad-output`; this plan scopes the check outside `_bmad*`.
+- false: AGENTS agreement and the srv22 hold only in prose; owner decisions recorded, and 0009 fails without the groups.
+- low: per-right refusal tests; the catalog comparison already fails on any such grant.
+- low: reference statements not mapped to committed queries; checked once as the verify clause asks.
+- low: `EXPECTED` as a hand copy; parsing the doc table would add more than it saves.
+
+Follow-up for the runbook (not edited, owner 2026-11-29): the server check now compares memberships, so on srv22 it reports `rri_dev_developer`'s memberships in the reader and editor groups (and in the owner until step 8) as "not in the table" and ends with DIFFERS until the workstation login is renamed; steps 7 and 9 must name these rows as expected. Checks after the patches: ruff, format, mypy, `pytest` (663 passed) and `pytest -m integration` (88 passed) in WSL against a fresh postgres:18.6; the check's connection refuses a write (`ReadOnlySqlTransaction`).
