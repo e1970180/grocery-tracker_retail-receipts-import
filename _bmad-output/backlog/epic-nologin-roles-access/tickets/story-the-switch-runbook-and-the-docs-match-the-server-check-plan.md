@@ -3,7 +3,7 @@ title: 'The switch runbook and the docs match the server check'
 type: chore
 ticket: '5'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: 'f8e425c0abc41a6112bb29fea44451cad9f784f4'
 route: full
 route_source: auto
