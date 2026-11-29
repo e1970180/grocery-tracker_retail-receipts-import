@@ -7,8 +7,9 @@ with its own database.
 ## Roles
 
 Every right granted on the project's objects goes to one of four no-login groups, granted by
-the migrations. The owner's own rights are only those of owning the two schemas and their
-objects; every other login holds no right of its own and gets rights only by membership. Every
+the migrations. The owner's own rights are those of owning the two schemas and their objects,
+and CONNECT on the database from the admin; every other login holds no right of its own and gets
+rights only by membership. Every
 membership is granted `WITH INHERIT TRUE, SET FALSE`: the login uses the group's rights and
 cannot `SET ROLE` into the group, so the history shows the login's own name. Role names contain
 a hyphen, so SQL names them in double quotes. This table is normative:
@@ -25,7 +26,9 @@ a hyphen, so SQL names them in double quotes. This table is normative:
 | `resolver_dev_reader` | login of the Resolver | `receipts-import_feed_reader` | |
 
 Each group has CONNECT on the database, granted by the admin because `postgres` owns it, and
-USAGE on the schemas it uses; the owner connects through `common_reader`. `PUBLIC` holds nothing
+USAGE on the schemas it uses. The owner holds its own CONNECT, also granted by the admin, so
+migrations do not depend on `common`'s group; it reaches schema `public` and `common`'s routines
+through `common_reader`. `PUBLIC` holds nothing
 on the project's tables and routines. The curation procedures and `item_key` run with the
 owner's rights and a pinned `search_path`, so the editor and the writer need no right on the
 tables they change or on `common`'s routines. No role may connect to any other database. Apart
@@ -82,15 +85,15 @@ psql -h <host> -p <port> -U postgres -d postgres -v ON_ERROR_STOP=1 -v db=grocer
 ```
 
 It creates the owner and the two logins (psql asks for their passwords), the four groups and
-their memberships, the database with CONNECT for the groups only, the `uuid-ossp` extension in
+their memberships, the database with CONNECT for the owner and the groups only, the `uuid-ossp` extension in
 schema `public`, and both schemas owned by the owner. It sets no default privileges and creates
 nothing of `common`'s.
 
 The owner of `common` then sets up its objects and its group in the database. Until that is
-done and the admin has granted the group below, `migrate` cannot connect as the owner, which
-holds no CONNECT of its own, and the service reports the chain reference as unreadable. Once it
-is, the admin gives the owner and both logins its group. The owner connects and calls the shared
-routines through it, and the service reads the chain view through it:
+done and the admin has granted the group below, `migrate` fails at the item key migration,
+which needs `common`'s routines, and the service reports the chain reference as unreadable. Once
+it is, the admin gives the owner and both logins its group. The owner calls the shared routines
+through it, and the service reads the chain view through it:
 
 ```sql
 GRANT common_reader TO "receipts-import_developer", "receipts-import_service", "receipts-import_workstation" WITH INHERIT TRUE, SET FALSE;

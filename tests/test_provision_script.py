@@ -40,9 +40,10 @@ def test_every_membership_inherits_and_forbids_set_role() -> None:
     ]
 
 
-def test_only_groups_connect_and_no_default_grants_are_set() -> None:
+def test_only_the_owner_and_groups_connect_and_no_default_grants_are_set() -> None:
     connect = [s for s in STATEMENTS if re.match(r"GRANT .* ON DATABASE ", s)]
-    assert connect == [f'GRANT CONNECT ON DATABASE :"db" TO {", ".join(_quoted(GROUPS))}']
+    roles = ", ".join(_quoted((OWNER, *GROUPS)))
+    assert connect == [f'GRANT CONNECT ON DATABASE :"db" TO {roles}']
     assert 'REVOKE ALL ON DATABASE :"db" FROM PUBLIC' in STATEMENTS
     assert "REVOKE ALL ON SCHEMA public FROM PUBLIC" in STATEMENTS
     assert not [s for s in STATEMENTS if s.startswith("ALTER DEFAULT")]

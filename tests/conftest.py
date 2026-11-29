@@ -167,7 +167,7 @@ def _create_project_roles(conn: Conn) -> None:
         )
     conn.execute(
         sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
-            database, sql.SQL(", ").join(sql.Identifier(g) for g in GROUPS)
+            database, sql.SQL(", ").join(sql.Identifier(r) for r in (OWNER, *GROUPS))
         )
     )
 
@@ -186,7 +186,7 @@ def apply_as_owner(conn: Conn, directory: Path) -> list[str]:
     """Applies migrations over the owner's own login, as the deployment does.
 
     A superuser run would hide a missing right and leave the ledger owned by the superuser; a
-    real session also proves the owner connects through common_reader. `conn` is the admin's,
+    real session also proves the owner can connect. `conn` is the admin's,
     kept in the signature so callers name the database they prepared.
     """
     dsn = make_conninfo(_test_dsn(), user=OWNER, password=OWNER_TEST_PASSWORD)

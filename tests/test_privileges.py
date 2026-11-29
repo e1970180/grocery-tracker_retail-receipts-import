@@ -168,12 +168,9 @@ def test_groups_cannot_log_in_and_own_nothing(receipts_conn: Conn) -> None:
     assert sorted(rows) == sorted((group, False, False) for group in GROUPS)
 
 
-def test_owner_connects_only_through_common_reader(receipts_conn: Conn) -> None:
-    row = receipts_conn.execute(
-        "SELECT has_database_privilege(%s, current_database(), 'CONNECT')", (OWNER,)
-    ).fetchone()
-    assert row == (True,)
-    assert not any(grantee == OWNER for grantee, *_ in actual_privileges(receipts_conn))
+def test_the_owners_only_right_of_its_own_is_connect(receipts_conn: Conn) -> None:
+    own = {row for row in actual_privileges(receipts_conn) if row[0] == OWNER}
+    assert own == {(OWNER, "database", "CONNECT", False)}
 
 
 def test_an_extra_right_is_reported(receipts_conn: Conn) -> None:

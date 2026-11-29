@@ -45,7 +45,8 @@ OWNER_RUN_ROUTINES = (ITEM_KEY, *_PROCEDURES)
 
 
 def _expected() -> frozenset[Privilege]:
-    rows: set[Privilege] = {(group, "database", "CONNECT", False) for group in GROUPS}
+    # The owner's CONNECT is its only right of its own: the database is the admin's, not ours.
+    rows: set[Privilege] = {(role, "database", "CONNECT", False) for role in (OWNER, *GROUPS)}
     for group in (WRITER, READER, EDITOR):
         rows.add((group, f"schema {SCHEMA}", "USAGE", False))
     for group in (FEED_READER, READER):

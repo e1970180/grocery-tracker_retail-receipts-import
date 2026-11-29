@@ -144,6 +144,6 @@ def test_public_loses_connect_and_schema_public_as_on_the_live_server() -> None:
     _prepare(conn)
     assert 'REVOKE ALL ON DATABASE "rri_test" FROM PUBLIC' in conn.statements
     assert "REVOKE ALL ON SCHEMA public FROM PUBLIC" in conn.statements
-    groups = ", ".join(f'"{g}"' for g in GROUPS)
-    assert f'GRANT CONNECT ON DATABASE "rri_test" TO {groups}' in conn.statements
+    roles = ", ".join(f'"{r}"' for r in (OWNER, *GROUPS))
+    assert f'GRANT CONNECT ON DATABASE "rri_test" TO {roles}' in conn.statements
     assert f'GRANT "{COMMON_READER}" TO "{OWNER}" WITH INHERIT TRUE, SET FALSE' in conn.statements

@@ -33,9 +33,10 @@ GRANT "receipts-import_reader", "receipts-import_editor" TO "receipts-import_wor
 
 CREATE DATABASE :"db";
 REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
--- The owner connects through common_reader; every other login through its project group.
-GRANT CONNECT ON DATABASE :"db" TO "receipts-import_writer", "receipts-import_feed_reader",
-    "receipts-import_reader", "receipts-import_editor";
+-- The owner holds its own CONNECT, so migrations never depend on another project's group;
+-- every other login connects through its project group.
+GRANT CONNECT ON DATABASE :"db" TO "receipts-import_developer", "receipts-import_writer",
+    "receipts-import_feed_reader", "receipts-import_reader", "receipts-import_editor";
 
 \connect :"db"
 
