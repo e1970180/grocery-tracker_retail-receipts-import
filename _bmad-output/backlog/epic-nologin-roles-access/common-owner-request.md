@@ -1,5 +1,7 @@
 # Request to the owner of `common`
 
+Settled on 2026-11-29 by the owner's decision: the grants below were revoked as `common_developer`. `rri_dev_developer` still reads these tables through `common_reader`. Kept as a record.
+
 On 2026-11-29 the live database `grocery-tracker-dev` was switched to the `receipts-import_*` roles. `rri_dev_owner` is now `receipts-import_developer`, and `rri_dev_writer` is now `receipts-import_service`. Both logins reach `public` and `public.chains_v1` only through `common_reader`, and they no longer hold a direct USAGE on schema `public`. `receipts-import_developer` is in no `receipts-import_*` group, so its CONNECT to the database also comes only from `common_reader`: if `common_reader` loses CONNECT, our migrations stop.
 
 These direct grants were issued by `common_developer` to the login `rri_dev_developer`. Our switch left them in place, because they are yours to remove or keep:

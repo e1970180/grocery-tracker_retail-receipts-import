@@ -92,3 +92,4 @@ R8 (owner 2026-11-28): The live database moves to the new roles; the service may
 - Decision: 2026-11-29: Entry 5 accepted as done after a rehearsal on postgres:18.6 passed (owner).
 - Decision: 2026-11-29: Entry 3 is carried out in a separate session on Claude Opus 5.5, with owner approval for each write to `grocery-tracker-dev` (owner).
 - Decision: 2026-11-29: Entry 3 accepted as done: srv22 switched by the runbook, steps 7 and 9 passed, two receipts stored after the switch (owner). The requests to `common` and the Resolver are sent by the owner.
+- Decision: 2026-11-29: The `common` request is settled here, not sent (owner): as `common_developer`, the direct SELECT and REFERENCES on `units`, `dimensions`, `unit_text` and `dimension_text` were revoked from `rri_dev_developer`; it still reads them through `common_reader`, owns nothing, and had no foreign key to them.
