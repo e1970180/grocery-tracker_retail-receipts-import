@@ -103,18 +103,9 @@ Telegram -> Очередь SQLite -> Загрузка файла -> Проход
 
 ### Роли базы данных
 
-Все права на объекты проекта принадлежат четырём группам без входа (`NOLOGIN`): права на таблицы, представления, последовательность и процедуры выдают миграции, а `CONNECT` на базу группам выдаёт администратор при подготовке окружения. Логин не имеет собственных прав и получает их только через членство `WITH INHERIT TRUE, SET FALSE`: он пользуется правами группы, но не может переключиться в неё через `SET ROLE`. Имена ролей содержат дефис, поэтому в SQL их пишут в двойных кавычках. Нормативная таблица ролей — в [`docs/deployment.md`](docs/deployment.md#roles).
+Все выдаваемые права на объекты проекта получают четыре группы без входа (`NOLOGIN`): права на таблицы, представления, последовательность и процедуры выдают миграции, а `CONNECT` на базу группам выдаёт администратор при подготовке окружения. Собственные права есть только у владельца схем `receipts-import_developer`: это права владения схемами и их объектами; через `migrate` он применяет миграции и пишет журнал миграций. Остальные логины не имеют собственных прав и получают их только через членство `WITH INHERIT TRUE, SET FALSE`: логин пользуется правами группы, но не может переключиться в неё через `SET ROLE`. Имена ролей содержат дефис, поэтому в SQL их пишут в двойных кавычках.
 
-| Роль | Вид | Член групп | Разрешенные операции |
-| --- | --- | --- | --- |
-| `receipts-import_developer` | логин, владелец схем | `common_reader` | Владеет `retail_receipts_import` и `resolver_v1`, применяет миграции (`migrate`). Приложения под ним не подключаются. |
-| `receipts-import_writer` | группа | | `SELECT`, `INSERT` на `receipts`; `INSERT` на строки, оплаты и ленту `receipt_feed`; `USAGE` на последовательность ленты; `EXECUTE` на `item_key`. |
-| `receipts-import_feed_reader` | группа | | `SELECT` на четыре представления `resolver_v1`. |
-| `receipts-import_reader` | группа | | `SELECT` на таблицы `retail_receipts_import`, кроме журнала миграций, и на представления `resolver_v1`. |
-| `receipts-import_editor` | группа | | `EXECUTE` на процедуры `delete_receipt` и `update_line_printed_text`; прямой записи в таблицы нет. |
-| `receipts-import_service` | логин сервиса | `receipts-import_writer`, `common_reader` | Пароль хранится только на сервере. |
-| `receipts-import_workstation` | логин рабочей станции | `receipts-import_reader`, `receipts-import_editor`, `common_reader` | Чтение и исправление данных; любая запись меняет живые данные. |
-| `resolver_dev_reader` | логин Resolver | `receipts-import_feed_reader` | Подключается одной командой `GRANT`, см. [справочник интерфейса](docs/contracts/grocery-tracker_retail-receipts-import_agent-reference_en.md#how-access-works). |
+Кратко: группа `receipts-import_writer` даёт сервису (`receipts-import_service`) чтение и вставку чеков; `receipts-import_reader` и `receipts-import_editor` дают рабочей станции (`receipts-import_workstation`) чтение и исправление через процедуры; `receipts-import_feed_reader` даёт логину Resolver (`resolver_dev_reader`) чтение ленты, см. [справочник интерфейса](docs/contracts/grocery-tracker_retail-receipts-import_agent-reference_en.md#how-access-works). Полная нормативная таблица ролей — в [`docs/deployment.md`](docs/deployment.md#roles).
 
 На srv22 роли сохраняют прежние имена (`rri_dev_owner`, `rri_dev_writer`, `rri_dev_developer`) и прямые права до переключения живой базы по [`docs/deploy/switch-to-group-roles.md`](docs/deploy/switch-to-group-roles.md).
 

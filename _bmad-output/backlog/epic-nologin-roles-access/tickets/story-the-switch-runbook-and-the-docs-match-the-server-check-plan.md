@@ -3,14 +3,14 @@ title: 'The switch runbook and the docs match the server check'
 type: chore
 ticket: '5'
 created: '2026-11-29'
-status: ready-for-dev
-baseline_revision: ''
+status: built
+baseline_revision: 'f8e425c0abc41a6112bb29fea44451cad9f784f4'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'quick'
+review_source: 'pinned'
+lenses_ran: ['quick']
 review_loop_iteration: 0
 context:
   - '{project-root}/_bmad-output/backlog/epic-nologin-roles-access/epic-nologin-roles-access.md'
@@ -53,9 +53,9 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `scratch/rehearse_switch_states.sh` + `.sql` -- build the step 7 state, save step 0's outputs, run the check, apply step 8, run it, run the printed reverse, rerun step 0's queries; separately clone the repo sparsely into a temp dir, `git reset --keep HEAD~1`, then `git pull --ff-only` from the original.
-- [ ] `docs/deploy/switch-to-group-roles.md` -- steps 0, 2, 7, 8, 9 and the requests.
-- [ ] `docs/deployment.md`, `README.md` -- owner wording, summary and link.
+- [x] `scratch/rehearse_switch_states.sh` + `.sql` -- build the step 7 state, save step 0's outputs, run the check, apply step 8, run it, run the printed reverse, rerun step 0's queries; separately clone the repo sparsely into a temp dir, `git reset --keep HEAD~1`, then `git pull --ff-only` from the original.
+- [x] `docs/deploy/switch-to-group-roles.md` -- steps 0, 2, 7, 8, 9 and the requests.
+- [x] `docs/deployment.md`, `README.md` -- owner wording, summary and link.
 
 **Acceptance Criteria:**
 - Given the rehearsal, when the check runs at steps 7 and 9, then every line it prints is covered by that step's rule, and the runbook rules name no line the rehearsal did not need.
@@ -65,9 +65,32 @@ context:
 
 ## Implementation Notes
 
+- Implemented directly in this session (owner's decision in Boundaries), not by a subagent.
+- Step 0's grant listing is rewritten: it filtered out `rri_dev_owner` by name everywhere, which hid the owner's direct CONNECT on the database and USAGE on `public` that step 8 revokes. It now drops only rows where the grantee owns the object, prints the tuple `tests.privileges` prints after `extra:` (labels, `is_grantable`, new names via a `VALUES` mapping) plus the grantor, so steps 7 and 9 compare lines directly.
+- The reverse query maps old names to new ones, so the saved file runs as printed with no hand substitution.
+- Rehearsal: `scratch/rehearse_switch_states.sh` runs the runbook's own SQL blocks (`scratch/runbook_blocks.py`), the old state from `scratch/rehearse_switch_old.sql` plus migrations 0001-0008 and the old `after-migrate.sql` from `163e6ab~1`; `scratch/classify_check.py` fails on an uncovered line and on a rule that no line needed. Stand-ins: `common_developer` (issues the service's USAGE on `public` and the developer's SELECT on `chains_v1`) and `resolver_admin` (a default grant in `resolver_v1`).
+- Observed on postgres:18.6: the admin's grants on schema `public` record `pg_database_owner` as grantor, and the admin's plain `REVOKE USAGE ON SCHEMA public` removes them while leaving `common_developer`'s grant; `SET ROLE pg_database_owner` works for the reverse.
+
 ## Plan Change Log
 
+- Step 8's prose about USAGE on `public` became an explicit admin `REVOKE`, and "skip a statement whose grant step 0 did not list" was dropped: a `REVOKE` of an absent grant is a no-op, and the admin's `REVOKE` leaves a `common`-granted row in place (shown by the rehearsal).
+- The separate query of PUBLIC rows on the database is folded into step 0's grant listing (its `PUBLIC` rows on `database`), which is listed to the owner.
+
 ## Review Triage Log
+
+Code review, quick lens (Opus 5.5 subagent), 9 findings:
+
+| # | Finding | Verdict | Route | Evidence |
+|---|---------|---------|-------|----------|
+| 1 | Steps 7 and 9 say when DIFFERS ends, inconsistently | medium | patch | `report()` fails on any extra; PUBLIC and common rows stay after step 9 (rehearsal step 9 output). Step 7 now says "here", step 9 names all three conditions. |
+| 2 | A grant to an outside grantee the owner decides to keep has no step 9 rule | maybe-false | defer | Needs such a grant on srv22; step 0 lists outside grantees to the owner before step 1, where the decision is made. |
+| 3 | Step 0 listing omits column grants the check prints | medium | patch | `tests/privileges.py` has a `column` branch; added the same branch to step 0; rehearsal rerun passed. |
+| 4 | "compare directly" ignores t/f vs True/False | low | patch | psql prints `t`/`f`; wording now says so. |
+| 5 | Step 0 says step 8 removes every `rri_dev_owner` default grant | low | patch | Step 8 revokes four fixed rows; step 0 now names them and sends any other row to the owner. |
+| 6 | Step 2 reverse builds before checking HEAD and branch | low | patch | Command now prints HEAD and branch, build follows the check. |
+| 7 | "Every right belongs to a group" contradicts owner wording | low | patch | Reworded to "every right granted ... goes to" in `docs/deployment.md` and README. |
+| 8 | Classifier looser than the documented step 7 rule | low | patch | Now compares the developer-in-owner options with step 0 and counts owner default-grant lines per schema; rerun passed; negative run exits 1. |
+| 9 | Plan file edited despite "never edit ticket files" | false | reject | The plan is this build's own file, which the workflow updates; the story ticket file is untouched. |
 
 Plan review (Opus 5.5 subagent), before approval: 12 findings, all taken into this draft — check prints every membership (confirmed in `tests/privileges.py:227-234`); fresh rehearsal hides srv22 rows, so rules tie to step 0 output; default-grant lines repeat and are unordered (`tests/privileges.py:181-189`); reverse built from per-object catalog rows, verified by step 0 queries; README paragraph claim; missing and circular criteria; `git reset --keep` confirmed with checks; fuller `rri_dev_developer` model; other roles' default grants as a request; no process references.
 

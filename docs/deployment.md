@@ -6,8 +6,9 @@ with its own database.
 
 ## Roles
 
-Every right on the project's objects belongs to one of four no-login groups, granted by the
-migrations; a login holds no right of its own and gets rights only by membership. Every
+Every right granted on the project's objects goes to one of four no-login groups, granted by
+the migrations. The owner's own rights are only those of owning the two schemas and their
+objects; every other login holds no right of its own and gets rights only by membership. Every
 membership is granted `WITH INHERIT TRUE, SET FALSE`: the login uses the group's rights and
 cannot `SET ROLE` into the group, so the history shows the login's own name. Role names contain
 a hyphen, so SQL names them in double quotes. This table is normative:
@@ -27,8 +28,9 @@ Each group has CONNECT on the database, granted by the admin because `postgres` 
 USAGE on the schemas it uses; the owner connects through `common_reader`. `PUBLIC` holds nothing
 on the project's tables and routines. The curation procedures and `item_key` run with the
 owner's rights and a pinned `search_path`, so the editor and the writer need no right on the
-tables they change or on `common`'s routines. No role may connect to any other database, update
-or delete a receipt directly, or touch the migrations ledger.
+tables they change or on `common`'s routines. No role may connect to any other database. Apart
+from the owner, which writes the migrations ledger through `migrate`, no role may update or
+delete a receipt directly or touch the ledger.
 
 On srv22 the roles keep their earlier names (`rri_dev_owner`, `rri_dev_writer`,
 `rri_dev_developer`) and their direct grants until the live database is switched with

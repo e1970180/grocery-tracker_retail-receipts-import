@@ -23,3 +23,6 @@
 - source_plan: `_bmad-output/backlog/epic-nologin-roles-access/tickets/story-own-objects-are-reached-only-through-project-groups-describe-plan.md`
   summary: README.md:104-117 duplicates the normative role table of docs/deployment.md; the copies drift on the next role change.
   evidence: code review 2026-11-29; deferred because the owner will rework the documentation (owner, 2026-11-29).
+- source_plan: `_bmad-output/backlog/epic-nologin-roles-access/tickets/story-the-switch-runbook-and-the-docs-match-the-server-check-plan.md`
+  summary: The switch runbook has no step 9 rule for a direct grant to a grantee outside the project that the owner decides to keep at step 0.
+  evidence: unverified, medium if real; settled by step 0 on srv22 showing whether any grantee other than the project roles holds a right on the project objects.

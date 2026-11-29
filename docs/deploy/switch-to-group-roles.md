@@ -62,36 +62,65 @@ WHERE p.pronamespace IN ('retail_receipts_import'::regnamespace, 'resolver_v1'::
   AND pg_get_userbyid(p.proowner) <> 'rri_dev_owner';
 ```
 
-Every direct grant on the project's objects, the database and schema `public` to a role other
-than the owner, with its grantor. Step 8 revokes a grant only as the grantor recorded here, and
-only when that grantor is `rri_dev_owner` or `postgres`; a grant whose grantor is a `common`
-role goes to `common` as a request instead. A grantee other than the four old roles (another
-project's login, a leftover test role) is listed to the owner before step 1: it loses that right
-or keeps it only by a decision recorded with the switch, and loses `EXECUTE` on the project's
-routines through `PUBLIC` at step 5:
+Every direct grant on the database, schema `public`, the objects in it, and the project's schemas
+and their objects, with its grantor; an owner's implicit rights are left out. On the project's
+schemas and objects every grantee counts; on the database and schema `public` only `PUBLIC` and
+the project's logins; on the objects in `public` only the project's logins. The first four
+columns are the tuple `tests.privileges` prints after `extra:`, with `rri_dev_owner` and
+`rri_dev_writer` already shown under their new names, so steps 7 and 9 compare its lines with
+this output row by row; psql shows the check's `True` and `False` as `t` and `f`. Step 8 revokes only grants whose grantor is `receipts-import_developer`
+(the old owner), `postgres` or `pg_database_owner`; a grant whose grantor is a `common` role goes
+to `common` as a request instead. A grantee other than the project's roles (another project's
+login, a leftover test role) is listed to the owner before step 1: it loses that right or keeps
+it only by a decision recorded with the switch, and loses `EXECUTE` on the project's routines
+through `PUBLIC` at step 5. The rows for `PUBLIC` on the database are listed to the owner too:
+this runbook leaves them in place.
 
 ```sql
-WITH acl AS (
-  SELECT 'database ' || datname AS object, a.* FROM pg_database, aclexplode(datacl) a
-  WHERE datname = current_database()
+WITH name(old, new) AS (VALUES ('rri_dev_owner', 'receipts-import_developer'),
+                               ('rri_dev_writer', 'receipts-import_service')),
+acl AS (
+  SELECT 'shared' AS scope, 'database' AS object, d.datdba AS owner, a.*
+  FROM pg_database d, aclexplode(d.datacl) a WHERE d.datname = current_database()
   UNION ALL
-  SELECT 'schema ' || nspname, a.* FROM pg_namespace, aclexplode(nspacl) a
-  WHERE nspname IN ('public', 'retail_receipts_import', 'resolver_v1')
+  SELECT CASE n.nspname WHEN 'public' THEN 'shared' ELSE 'project' END,
+         'schema ' || n.nspname, n.nspowner, a.*
+  FROM pg_namespace n, aclexplode(n.nspacl) a
+  WHERE n.nspname IN ('public', 'retail_receipts_import', 'resolver_v1')
   UNION ALL
-  SELECT c.relkind::text || ' ' || c.oid::regclass::text, a.* FROM pg_class c, aclexplode(c.relacl) a
-  WHERE c.relnamespace IN ('retail_receipts_import'::regnamespace, 'resolver_v1'::regnamespace,
-                           'public'::regnamespace)
+  SELECT CASE n.nspname WHEN 'public' THEN 'common' ELSE 'project' END,
+         CASE c.relkind WHEN 'S' THEN 'sequence' WHEN 'v' THEN 'view'
+                        WHEN 'm' THEN 'materialized view' ELSE 'table' END
+         || ' ' || n.nspname || '.' || c.relname, c.relowner, a.*
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace, aclexplode(c.relacl) a
+  WHERE n.nspname IN ('public', 'retail_receipts_import', 'resolver_v1')
   UNION ALL
-  SELECT 'routine ' || p.oid::regprocedure::text, a.* FROM pg_proc p, aclexplode(p.proacl) a
-  WHERE p.pronamespace IN ('retail_receipts_import'::regnamespace, 'resolver_v1'::regnamespace)
+  SELECT 'project', 'column ' || n.nspname || '.' || c.relname || '.' || att.attname,
+         c.relowner, a.*
+  FROM pg_attribute att JOIN pg_class c ON c.oid = att.attrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace, aclexplode(att.attacl) a
+  WHERE n.nspname IN ('retail_receipts_import', 'resolver_v1')
+    AND att.attnum > 0 AND NOT att.attisdropped
+  UNION ALL
+  SELECT CASE n.nspname WHEN 'public' THEN 'common' ELSE 'project' END,
+         CASE p.prokind WHEN 'p' THEN 'procedure' ELSE 'function' END || ' ' || n.nspname
+         || '.' || p.proname || '(' || oidvectortypes(p.proargtypes) || ')', p.proowner, a.*
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace, aclexplode(p.proacl) a
+  WHERE n.nspname IN ('public', 'retail_receipts_import', 'resolver_v1')
+),
+named AS (
+  SELECT acl.*, CASE acl.grantee WHEN 0 THEN 'PUBLIC' ELSE pg_get_userbyid(acl.grantee) END AS g,
+         pg_get_userbyid(acl.grantor) AS r
+  FROM acl WHERE acl.grantee <> acl.owner
 )
-SELECT object, pg_get_userbyid(grantee) AS grantee, privilege_type,
-       pg_get_userbyid(grantor) AS grantor
-FROM acl
-WHERE grantee <> 0 AND pg_get_userbyid(grantee) <> 'rri_dev_owner'
-  AND (object NOT IN ('database ' || current_database(), 'schema public')
-       OR pg_get_userbyid(grantee) IN ('rri_dev_writer', 'resolver_dev_reader', 'rri_dev_developer'))
-ORDER BY 2, 1, 3;
+SELECT coalesce(ng.new, g) AS grantee, object, privilege_type, is_grantable,
+       coalesce(nr.new, r) AS grantor
+FROM named LEFT JOIN name ng ON ng.old = g LEFT JOIN name nr ON nr.old = r
+WHERE scope = 'project'
+   OR g IN ('rri_dev_owner', 'rri_dev_writer', 'rri_dev_developer', 'resolver_dev_reader')
+   OR g LIKE 'receipts-import\_%'
+   OR (scope = 'shared' AND g = 'PUBLIC')
+ORDER BY 1, 2, 3;
 ```
 
 The routines' security, settings and grants as they are now, for the reverse of step 5:
@@ -101,7 +130,8 @@ SELECT oid::regprocedure, prosecdef, proconfig, proacl FROM pg_proc
 WHERE pronamespace = 'retail_receipts_import'::regnamespace;
 ```
 
-Memberships of the old roles with their grantor and options:
+Memberships of the project's roles with their grantor and options, under the old or the new
+names:
 
 ```sql
 SELECT pg_get_userbyid(roleid) AS role, pg_get_userbyid(member) AS member,
@@ -109,14 +139,89 @@ SELECT pg_get_userbyid(roleid) AS role, pg_get_userbyid(member) AS member,
 FROM pg_auth_members
 WHERE pg_get_userbyid(member) IN ('rri_dev_owner', 'rri_dev_writer', 'resolver_dev_reader',
                                    'rri_dev_developer')
-   OR pg_get_userbyid(roleid) IN ('rri_dev_owner', 'rri_dev_writer');
+   OR pg_get_userbyid(roleid) IN ('rri_dev_owner', 'rri_dev_writer')
+   OR pg_get_userbyid(member) LIKE 'receipts-import\_%'
+   OR pg_get_userbyid(roleid) LIKE 'receipts-import\_%'
+ORDER BY 1, 2;
 ```
 
-The old default grants:
+Every default grant. Those set by `rri_dev_owner` are the project's; step 8 removes the ones the
+old provisioning set (for `rri_dev_writer` on tables, sequences and types in
+`retail_receipts_import`, for `resolver_dev_reader` on tables in `resolver_v1`), and any other row
+of `rri_dev_owner` goes to the owner before step 1. A row set by any other role in `retail_receipts_import` or `resolver_v1` is that role's, stays, and
+goes to its owner as a request:
 
 ```sql
 SELECT pg_get_userbyid(defaclrole), defaclnamespace::regnamespace, defaclobjtype, defaclacl
-FROM pg_default_acl;
+FROM pg_default_acl ORDER BY 1, 2, 3;
+```
+
+The statements that undo step 8, built from the catalog as it is now and already written with
+the new names. Save the output as a file (in psql: `\t on`, `\a`, `\o step8-reverse.sql`, the
+query, then `\o`); the reverse of step 8 runs it as it is:
+
+```sql
+WITH name(old, new) AS (VALUES ('rri_dev_owner', 'receipts-import_developer'),
+                               ('rri_dev_writer', 'receipts-import_service')),
+acl AS (
+  SELECT 'database' AS kind, format('DATABASE %I', d.datname) AS target, d.datdba AS owner, a.*
+  FROM pg_database d, aclexplode(d.datacl) a WHERE d.datname = current_database()
+  UNION ALL
+  SELECT CASE n.nspname WHEN 'public' THEN 'public' ELSE 'project' END,
+         format('SCHEMA %I', n.nspname), n.nspowner, a.*
+  FROM pg_namespace n, aclexplode(n.nspacl) a
+  WHERE n.nspname IN ('public', 'retail_receipts_import', 'resolver_v1')
+  UNION ALL
+  SELECT 'project', CASE c.relkind WHEN 'S' THEN 'SEQUENCE ' ELSE 'TABLE ' END || c.oid::regclass,
+         c.relowner, a.*
+  FROM pg_class c, aclexplode(c.relacl) a
+  WHERE c.relnamespace IN ('retail_receipts_import'::regnamespace, 'resolver_v1'::regnamespace)
+  UNION ALL
+  SELECT 'project', 'ROUTINE ' || p.oid::regprocedure, p.proowner, a.*
+  FROM pg_proc p, aclexplode(p.proacl) a
+  WHERE p.pronamespace IN ('retail_receipts_import'::regnamespace, 'resolver_v1'::regnamespace)
+),
+grants AS (
+  SELECT 2 AS step, format('SET ROLE %I; GRANT %s ON %s TO %I%s; RESET ROLE;',
+                           coalesce(nr.new, pg_get_userbyid(grantor)), privilege_type, target,
+                           coalesce(ng.new, pg_get_userbyid(grantee)),
+                           CASE WHEN is_grantable THEN ' WITH GRANT OPTION' ELSE '' END) AS sql
+  FROM acl
+  LEFT JOIN name ng ON ng.old = pg_get_userbyid(grantee)
+  LEFT JOIN name nr ON nr.old = pg_get_userbyid(grantor)
+  WHERE grantee <> owner AND grantee <> 0
+    AND pg_get_userbyid(grantor) IN ('rri_dev_owner', 'postgres', 'pg_database_owner')
+    AND CASE kind
+          WHEN 'project' THEN pg_get_userbyid(grantee) IN ('rri_dev_writer', 'resolver_dev_reader')
+          WHEN 'database' THEN
+            (pg_get_userbyid(grantee) IN ('rri_dev_owner', 'rri_dev_writer', 'resolver_dev_reader')
+             AND privilege_type = 'CONNECT')
+            OR (pg_get_userbyid(grantee) = 'rri_dev_developer'
+                AND privilege_type IN ('CREATE', 'TEMPORARY'))
+          ELSE pg_get_userbyid(grantee) IN ('rri_dev_owner', 'rri_dev_writer')
+               AND privilege_type = 'USAGE'
+        END
+  UNION ALL
+  SELECT 1, format('GRANT %I TO %I WITH INHERIT %s, SET %s, ADMIN %s GRANTED BY %I;',
+                   'receipts-import_developer', pg_get_userbyid(m.member), m.inherit_option::text,
+                   m.set_option::text, m.admin_option::text,
+                   coalesce(nr.new, pg_get_userbyid(m.grantor)))
+  FROM pg_auth_members m LEFT JOIN name nr ON nr.old = pg_get_userbyid(m.grantor)
+  WHERE pg_get_userbyid(m.roleid) = 'rri_dev_owner'
+    AND pg_get_userbyid(m.member) = 'rri_dev_developer'
+  UNION ALL
+  SELECT 3, format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT %s ON %s TO %I%s;',
+                   'receipts-import_developer', n.nspname, a.privilege_type,
+                   CASE d.defaclobjtype WHEN 'r' THEN 'TABLES' WHEN 'S' THEN 'SEQUENCES'
+                        WHEN 'f' THEN 'FUNCTIONS' WHEN 'T' THEN 'TYPES' END,
+                   coalesce(ng.new, pg_get_userbyid(a.grantee)),
+                   CASE WHEN a.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END)
+  FROM pg_default_acl d JOIN pg_namespace n ON n.oid = d.defaclnamespace,
+       aclexplode(d.defaclacl) a
+  LEFT JOIN name ng ON ng.old = pg_get_userbyid(a.grantee)
+  WHERE pg_get_userbyid(d.defaclrole) = 'rri_dev_owner'
+)
+SELECT sql FROM grants ORDER BY step, sql;
 ```
 
 On the home server, record the deployed commit for the reverse of step 2:
@@ -139,7 +244,16 @@ Reverse: `docker compose up -d`.
 git pull --ff-only && docker compose build
 ```
 
-Reverse: `git checkout <commit recorded in step 0> && docker compose build`.
+Reverse, together with the reverse of step 6, so the old code starts with the old login: move
+`main` back to the commit recorded in step 0, which keeps the clone on `main` so a later
+`git pull --ff-only` works again, and check that it took:
+
+```bash
+git reset --keep <commit recorded in step 0> && git rev-parse HEAD && git branch --show-current
+```
+
+The printed commit must equal the recorded one and the branch must be `main`; then
+`docker compose build`.
 
 ## 3. Rename the owner and the writer
 
@@ -174,8 +288,9 @@ and remove the added `pg_hba.conf` lines, then `SELECT pg_reload_conf();`.
 
 ## 4. Create the groups and the memberships
 
-`rri_dev_developer` keeps its name until `taxonomy` has left it; it joins the reader and editor
-groups now. The Resolver's login joins its group now and keeps its direct grants until step 8.
+`rri_dev_developer` keeps its name in this switch and is renamed later; it joins the reader and
+editor groups now. The Resolver's login joins its group now and keeps its direct grants until
+step 8.
 
 ```sql
 CREATE ROLE "receipts-import_writer" NOLOGIN;
@@ -249,18 +364,67 @@ docker compose up -d && docker compose logs -f receipts
 - The Resolver reads `resolver_v1.feed` as `resolver_dev_reader` (ask its owner, or confirm
   `has_table_privilege('resolver_dev_reader', 'resolver_v1.feed', 'SELECT')` is `t`).
 - From a full clone on the workstation, with an admin DSN in `RRI_CHECK_DATABASE_URL`:
-  `uv run python -m tests.privileges`. It only reads. Expected now: no missing row; extra rows
-  only for the direct grants that step 8 removes.
+  `uv run python -m tests.privileges`. It only reads, and here it ends with `DIFFERS from the matrix`
+  because the old grants are still there. Compare every line it prints with step 0's
+  saved output; each must be one of:
+  - `extra:` with a tuple equal to the first four columns of a row of step 0's grant listing, or
+    `extra: ('PUBLIC', 'database', ...)`;
+  - `default grant: ('receipts-import_developer', <schema>)`: one line per old default grant, so
+    the same line repeats; or `default grant:` for a role and schema that step 0's default-grant
+    query listed for a role outside the project;
+  - `membership:` of a pair in the table of [../deployment.md](../deployment.md#roles) with
+    `inherit=True set=False`;
+  - `membership: rri_dev_developer in receipts-import_reader` and `... in receipts-import_editor`,
+    both `inherit=True set=False (not in the table)`, and
+    `membership: rri_dev_developer in receipts-import_developer` with the options step 0 recorded
+    for its membership in `rri_dev_owner`, `(not in the table)`;
+  - the final `DIFFERS from the matrix`.
+
+  Any other line, a `missing:` or a `missing membership:` line among them, means the switch went
+  wrong: stop and reverse.
+
+  A rehearsal on a copy of the old setup printed, in this order (some `extra:` rows elided):
+
+  ```text
+  extra: ('PUBLIC', 'database', 'CONNECT', False)
+  extra: ('PUBLIC', 'database', 'TEMPORARY', False)
+  extra: ('receipts-import_developer', 'database', 'CONNECT', False)
+  extra: ('receipts-import_developer', 'schema public', 'USAGE', False)
+  extra: ('receipts-import_service', 'database', 'CONNECT', False)
+  extra: ('receipts-import_service', 'schema public', 'USAGE', False)
+  extra: ('receipts-import_service', 'schema retail_receipts_import', 'USAGE', False)
+  extra: ('receipts-import_service', 'table retail_receipts_import.receipts', 'SELECT', False)
+  extra: ('resolver_dev_reader', 'database', 'CONNECT', False)
+  extra: ('resolver_dev_reader', 'view resolver_v1.feed', 'SELECT', False)
+  default grant: ('receipts-import_developer', 'retail_receipts_import')
+  default grant: ('receipts-import_developer', 'retail_receipts_import')
+  default grant: ('receipts-import_developer', 'retail_receipts_import')
+  default grant: ('receipts-import_developer', 'resolver_v1')
+  default grant: ('resolver_admin', 'resolver_v1')
+  membership: receipts-import_developer in common_reader inherit=True set=False
+  membership: receipts-import_service in common_reader inherit=True set=False
+  membership: rri_dev_developer in receipts-import_developer inherit=True set=True (not in the table)
+  membership: rri_dev_developer in receipts-import_editor inherit=True set=False (not in the table)
+  membership: resolver_dev_reader in receipts-import_feed_reader inherit=True set=False
+  membership: rri_dev_developer in receipts-import_reader inherit=True set=False (not in the table)
+  membership: receipts-import_service in receipts-import_writer inherit=True set=False
+  DIFFERS from the matrix
+  ```
+
+  There `resolver_admin` stood for a role outside the project with a default grant in
+  `resolver_v1`. A workstation login does not exist yet, so the check reports no missing
+  membership for it.
 
 Reverse: steps 6, 5, 4, 3, 2 and 1 in that order.
 
 ## 8. Remove what the groups replaced
 
-Only grants this project issued, each revoked as the grantor recorded in step 0: PostgreSQL
-refuses `GRANTED BY` on an object privilege unless the grantor is the current role, so the admin
-switches to it with `SET ROLE`. On the project's schemas and their objects the grantor is the
-owner, `rri_dev_owner` in step 0 and now `"receipts-import_developer"`; on the database it is
-`postgres`. Skip a statement whose grant step 0 did not list.
+Only grants this project issued. A `REVOKE` removes only the grants made by the role that runs
+it, and the admin's own `REVOKE` acts as the object's owner, so each statement runs as the
+grantor of what it removes: the owner on the project's schemas and their objects, the admin on
+the database and on schema `public`, whose owner `pg_database_owner` step 0 shows as the grantor
+of the admin's grants there. A grant step 0 showed with a `common` role as grantor is left in
+place. A statement whose grant does not exist changes nothing.
 
 ```sql
 SET ROLE "receipts-import_developer";
@@ -272,10 +436,9 @@ REVOKE ALL ON SCHEMA resolver_v1 FROM resolver_dev_reader;
 RESET ROLE;
 REVOKE CONNECT ON DATABASE "grocery-tracker-dev"
     FROM "receipts-import_developer", "receipts-import_service", resolver_dev_reader;
+REVOKE CREATE, TEMPORARY ON DATABASE "grocery-tracker-dev" FROM rri_dev_developer;
+REVOKE USAGE ON SCHEMA public FROM "receipts-import_developer", "receipts-import_service";
 ```
-
-Direct USAGE on schema `public` for the owner and the service: revoke it the same way, as its
-recorded grantor, only when that grantor is `rri_dev_owner` or `postgres`.
 
 The old default grants, the one place `ALTER DEFAULT PRIVILEGES` is used:
 
@@ -290,37 +453,63 @@ ALTER DEFAULT PRIVILEGES FOR ROLE "receipts-import_developer" IN SCHEMA resolver
     REVOKE ALL ON TABLES FROM resolver_dev_reader;
 ```
 
-`rri_dev_developer` leaves the owner, with the grantor recorded for that membership in step 0.
-It keeps everything that belongs to `taxonomy`: the schema it owns, CREATE and TEMPORARY on the
-database, and its grants on the unit and dimension tables.
+`rri_dev_developer` leaves the owner, with the grantor step 0 recorded for that membership:
 
 ```sql
 REVOKE "receipts-import_developer" FROM rri_dev_developer GRANTED BY <grantor>;
 ```
 
-Reverse: each statement above as a `GRANT` of the same rights to the same role, run as the
-same role (`SET ROLE` as above for the object grants, `GRANTED BY` for the membership); the membership with the options step 0 recorded, for example
-`GRANT "receipts-import_developer" TO rri_dev_developer WITH INHERIT TRUE, SET TRUE GRANTED BY <grantor>;`;
-the default grants as
-`ALTER DEFAULT PRIVILEGES FOR ROLE "receipts-import_developer" IN SCHEMA retail_receipts_import GRANT SELECT, INSERT ON TABLES TO "receipts-import_service";`
-and likewise `GRANT USAGE ON SEQUENCES`, `GRANT USAGE ON TYPES`, and in `resolver_v1`
-`GRANT SELECT ON TABLES TO resolver_dev_reader`.
+Reverse: run the statements step 0 printed, as the admin, in the order printed:
+`psql ... -v ON_ERROR_STOP=1 -f <saved file>`. Then step 0's membership and default-grant queries
+and its first grant query return what they returned just before this step.
 
 ## 9. Verify again
 
-Repeat step 7: a processed receipt, a Resolver-side read, and `uv run python -m tests.privileges`,
-which must now report no missing row, no default grant and every membership
-`inherit=True set=False`. The only extra rows it may still report are the direct grants on the
-database or schema `public` that step 0 recorded with a `common` role as grantor; they pass to
-`common` as a request below, and the switch is done when nothing else differs. Until then, keep
-the reverse statements ready. Then remove the old `pg_hba.conf` lines and reload, and run the
-step 0 query for the four logins once more: steps 4 and 8 changed memberships, so a `+group` rule
-may now match a login or stop matching it. Any row that differs from step 3 goes to the owner.
+Repeat step 7: a processed receipt, a Resolver-side read, and `uv run python -m tests.privileges`.
+It still ends with `DIFFERS from the matrix`: the lines below stay until `rri_dev_developer`
+is renamed to the workstation login, `PUBLIC` loses its rights on the database, and the other
+owners have answered the requests below. Each line must now be one of:
+
+- `extra: ('PUBLIC', 'database', ...)`, or `extra:` with a tuple equal to a row of step 0's grant
+  listing whose grantor is a `common` role; such a row passes to `common` as a request below;
+- `default grant:` for a role and schema that step 0's default-grant query listed for a role
+  outside the project; it passes to that role's owner as a request below;
+- `membership:` of a pair in the table of [../deployment.md](../deployment.md#roles) with
+  `inherit=True set=False`;
+- `membership: rri_dev_developer in receipts-import_reader` and `... in receipts-import_editor`,
+  both `inherit=True set=False (not in the table)`;
+- the final `DIFFERS from the matrix`.
+
+Any other line, a `missing:` line or a `default grant:` of `receipts-import_developer` among
+them, means step 8 went wrong: stop and run its reverse. The rehearsal printed:
+
+```text
+extra: ('PUBLIC', 'database', 'CONNECT', False)
+extra: ('PUBLIC', 'database', 'TEMPORARY', False)
+extra: ('receipts-import_service', 'schema public', 'USAGE', False)
+default grant: ('resolver_admin', 'resolver_v1')
+membership: receipts-import_developer in common_reader inherit=True set=False
+membership: receipts-import_service in common_reader inherit=True set=False
+membership: rri_dev_developer in receipts-import_editor inherit=True set=False (not in the table)
+membership: resolver_dev_reader in receipts-import_feed_reader inherit=True set=False
+membership: rri_dev_developer in receipts-import_reader inherit=True set=False (not in the table)
+membership: receipts-import_service in receipts-import_writer inherit=True set=False
+DIFFERS from the matrix
+```
+
+There the service's USAGE on schema `public` had been granted by `common`'s stand-in. The switch
+is done when nothing else differs; until then, keep the reverse statements ready. Then remove the
+old `pg_hba.conf` lines and reload, and run the step 0 query for the four logins once more: steps
+4 and 8 changed memberships, so a `+group` rule may now match a login or stop matching it. Any
+row that differs from step 3 goes to the owner.
 
 ## Requests to other owners
 
-- To `common`: every direct grant step 0 listed with a `common` role as grantor (for example
-  USAGE on schema `public`, or rights on the unit and dimension tables) is `common`'s to remove
-  or keep; send the list with the request.
-- To `taxonomy`: nothing in this switch; renaming `rri_dev_developer` waits until `taxonomy` has
-  moved its schema to another role.
+- To `common`: every direct grant step 0 listed with a `common` role as grantor is `common`'s to
+  remove or keep: for example USAGE on schema `public`, `SELECT` on `public.chains_v1`, and the
+  grants `common_developer` issued to `rri_dev_developer`. Send the list with the request.
+- To the owner of each other role that step 0's default-grant query showed in
+  `retail_receipts_import` or `resolver_v1`: that default grant is theirs to remove or keep.
+- To the Resolver: the feed is now described in
+  `docs/contracts/grocery-tracker_retail-receipts-import_agent-reference_en.md`, which replaces
+  `receipt_feed_v1.md`; its login keeps its name and reads through `receipts-import_feed_reader`.
