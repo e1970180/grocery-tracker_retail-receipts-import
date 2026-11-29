@@ -49,6 +49,7 @@ htmlcov/
 .agent/
 .agents/
 .claude/
+skills-lock.json
 # Claude Code MCP config (contains the n8n token).
 .mcp.json
 # Claude Code: personal permissions and personal instructions.
@@ -59,11 +60,8 @@ scratch/
 # BMad rendered templates
 _bmad/render/
 
-# Ingest data & archives
-doc-inbox/Arhive/
-doc-inbox/Archive/
-# Real receipts with personal data; tests use redacted or synthetic fixtures under tests/fixtures/.
-doc-inbox/fixtures/
+# Ingest data & archives (non-normative drafts, archives, and personal receipt data; tests use redacted or synthetic fixtures under tests/fixtures/)
+doc-inbox/
 data/
 
 # Docker overrides
