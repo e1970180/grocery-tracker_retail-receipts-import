@@ -1,0 +1,110 @@
+---
+title: 'Own objects are reached only through project groups, described in a reference'
+type: chore
+ticket: '2'
+created: '2026-11-29'
+status: ready-for-dev
+baseline_revision: '4ce7fbef1b7d294f6094de106a938db0658cdccc'
+route: full
+route_source: auto
+risk: high
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+context:
+  - '{project-root}/_bmad-output/backlog/epic-nologin-roles-access/epic-nologin-roles-access.md'
+  - '{project-root}/_bmad-output/backlog/epic-nologin-roles-access/role-matrix.md'
+  - '{project-root}/_bmad-output/backlog/epic-nologin-roles-access/agent-roles-template.md'
+---
+
+<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
+
+## Intent
+
+**Problem:** This project's own rights come from default privileges, after-migrate trimming and direct grants to logins; routines are executable by PUBLIC; procedures run with the caller's rights; the feed is described by a semver contract `receipt_feed_v1.md` that cites retired routine contracts.
+
+**Approach:** A new migration grants every right of `role-matrix.md` explicitly to the four `receipts-import_*` groups, revokes PUBLIC on project routines and makes the four procedures and `item_key` run as the owner; provisioning creates the roles of the matrix and no default privileges; tests run migrations as a non-superuser owner, compare every ACL with the matrix and exercise each group through temporary logins; a reference for agents replaces the feed contract; a runbook prepares entry 3.
+
+## Boundaries & Constraints
+
+**Always:** Groups are created by the admin before migration 0009; 0009 fails where they are missing, which keeps it off srv22 until entry 3. Logins hold no direct privilege, CONNECT included: the owner connects through `common_reader`, every other login through its project group. Memberships `INHERIT TRUE, SET FALSE`. Role names double-quoted. Tests create a role only when missing, never alter or drop one they did not create, and drop only their own temporary logins. Docs describe the target names and say once that srv22 keeps the old ones until the switch. Code is written here, in this session, by Claude Opus 5.5 (owner, 2026-11-29); review lenses run as Opus 5.5 subagents (owner, 2026-11-29).
+
+**Decisions (owner, 2026-11-29):** AGENTS.md's semver sentence becomes: "Describe this project's published database interface in a reference for agents in `docs/contracts/`, with a dated entry for every change; a change that breaks a consumer ships under a new name (`resolver_v2`, `item_key_v2`) alongside the old one." The reference versions the same way. Provisioning no longer creates the Resolver's login; the deployment guide and the reference give the one onboarding `GRANT`. Plan kept whole at ~2900 tokens.
+
+**Never:** Write to srv22, deploy or migrate there. `ALTER DEFAULT PRIVILEGES` in provisioning, migrations or tests (the runbook's step that removes the live ones is the only use). A membership granted without `WITH INHERIT TRUE, SET FALSE` (PostgreSQL 16+ defaults to `SET TRUE`). A runbook step that revokes a grant issued by a `common` role or one `taxonomy` relies on: those become a request to their owner. `CREATE OR REPLACE` of an existing routine in 0009 (it drops `SECURITY DEFINER`). Grants on anything in schema `public`. Edit `role-matrix.md` or widen a grant beyond it: a missing right stops the build and goes to the owner. Change `src/`. Touch AGENTS.md line 57 (entries 3–4). Edit ticket files.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| Service login | member of writer + `common_reader` | `write_receipt` stores a receipt, item keys set by the trigger | No error expected |
+| Service overreach | same login: UPDATE/DELETE receipts, read ledger or `resolver_v1`, CALL procedure | refused | `InsufficientPrivilege` |
+| Feed reader | member of feed_reader | reads the four views | tables and ledger refused |
+| Reader | member of reader | reads tables except ledger, and views | INSERT and CALL refused |
+| Editor | member of reader + editor | corrects a line and deletes a receipt via procedures; feed gets `corrected`/`deleted` | direct UPDATE/DELETE refused |
+| SET ROLE to group | any test login | refused | `InsufficientPrivilege` |
+| Groups missing | copy of 0009 in `tmp_path` naming a group that is never created | migration fails, no ledger row 9, ACLs unchanged | `MigrationError` |
+| Extra right | one extra grant inside a rolled-back transaction | the matrix comparison reports it | assertion fails |
+
+</frozen-after-approval>
+
+## Code Map
+
+- `migrations/0009_group_grants.sql` -- new. Per-object `GRANT`s from the matrix plus `USAGE` on the schemas each group uses (writer, reader, editor: `retail_receipts_import`; feed_reader, reader: `resolver_v1`); `REVOKE ALL ON ALL ROUTINES IN SCHEMA retail_receipts_import FROM PUBLIC`; `ALTER FUNCTION item_key(text,text)` and `ALTER PROCEDURE` on all four signatures `SECURITY DEFINER SET search_path = pg_catalog, pg_temp`. Bodies of 0006/0007/0008 are fully qualified, so the pinned path is safe; the trigger function `set_receipt_line_item_key` stays invoker. Comment: a later `CREATE OR REPLACE` must restate the attributes and each new routine revokes PUBLIC itself.
+- `docs/deploy/provision.sql` -- rewrite: logins `receipts-import_developer` (owner), `receipts-import_service`, `receipts-import_workstation`; four NOLOGIN groups; memberships; `GRANT CONNECT` on the db to the four groups only; schemas `AUTHORIZATION` owner; `uuid-ossp`; no default privileges. Only variable `-v db`; the Resolver's login is not created here.
+- `docs/deploy/after-migrate.sql` -- delete.
+- `tests/conftest.py` -- `_prepare_test_database` also: `REVOKE ALL ON DATABASE <db> FROM PUBLIC`, `REVOKE ALL ON SCHEMA public FROM PUBLIC`, create owner (NOLOGIN in tests) and four groups when missing, `GRANT common_reader TO owner WITH INHERIT TRUE, SET FALSE`, `GRANT CONNECT` on the db to the groups. `migrate_conn` creates schemas `AUTHORIZATION` owner. New `apply_as_owner(conn, directory)`: `SET ROLE` owner, `apply_migrations`, `RESET ROLE` in `finally`; `receipts_conn` and every test call site use it. Data assertions stay superuser.
+- `tests/test_conftest_guard.py` -- recording fake: expect the new statements, no ALTER/DROP ROLE.
+- `tests/test_resolver_v1.py:37-70,377-449` -- drop the default-privilege setup; temporary login with password, member of `"receipts-import_feed_reader"`.
+- `tests/test_item_key.py:202-226`, `tests/test_migrate.py`, `tests/test_dedup.py` -- switch to `apply_as_owner`.
+- `tests/test_chains_reader.py:302-304` -- the per-test PUBLIC revoke becomes redundant; keep the test.
+- `tests/privileges.py` -- new helper, tracked (`scratch/` is ignored): literal `EXPECTED` set of `(grantee, object, privilege, is_grantable)` mirroring `role-matrix.md`, and `actual_privileges(conn)` from `aclexplode(coalesce(acl, acldefault(kind, owner)))` over the database, schema `public`, both project schemas, their relations (columns too) and routines, excluding extension members; grantee OID 0 mapped to `'PUBLIC'` (LEFT JOIN, never dropped); the owner's implicit rights excluded. Also `memberships(conn)` from `pg_auth_members` with `inherit_option`/`set_option`. Database and `public` rows count only project roles and PUBLIC, since `common` grants there are not ours.
+- `tests/test_privileges.py` -- new, integration, uses the helper. Asserts equality, no project login (owner included) as a direct grantee anywhere, every project membership `INHERIT TRUE, SET FALSE`, no `pg_default_acl` row for the owner, `prosecdef`/`proconfig` on the five routines, `prosecdef = false` on the trigger function, groups `NOLOGIN` and owning nothing, CONNECT through groups. Behavior tests per I/O matrix with temporary logins over real connections.
+- `scratch/check_provisioned_privileges.py` -- thin runner: imports `tests.privileges` and compares against a DSN given by env, for the manual provisioning check.
+- `docs/contracts/grocery-tracker_retail-receipts-import_agent-reference_en.md` -- new, structured like the `common` reference: how access works (one `GRANT "receipts-import_feed_reader" TO <login> WITH INHERIT TRUE, SET FALSE`), the four views with types and guarantees (not-null from base tables), reading rules, item key construction, vectors and stability rule, dependency on `public.sanitize_text` and `public.unaccent_grocery_tracker` with no guaranteed version lifetime, dated changes. Consumer: Resolver only.
+- `docs/contracts/receipt_feed_v1.md` -- delete.
+- `docs/deploy/switch-to-group-roles.md` -- new runbook for entry 3, each step with its reverse. In `docs/deploy/` because it is SQL run by the admin like `provision.sql`. Order: read-only pre-checks (passwords stored as `SCRAM-SHA-256$` in `pg_authid`, else a new password in the rename step and in `.env`; grantors of every direct grant and membership to be revoked); stop service; pull main and `compose build` (reverse: previous commit); rename `rri_dev_owner`/`rri_dev_writer` (grants and default ACLs follow by OID); create groups, CONNECT, memberships `WITH INHERIT TRUE, SET FALSE`, the Resolver's among them; migrate as the new owner; `.env`; start; verify; revoke old direct grants and default ACLs under the new names, each with `GRANTED BY` its recorded grantor, only those this project issued; `rri_dev_developer` leaves the owner (`GRANTED BY` the recorded grantor), joins reader and editor, keeps `taxonomy` rights; then verify again after the revokes (processed receipt, Resolver read, catalog comparison with `tests/privileges.py`), keeping the reverse statements ready until it passes. Grants issued by `common` roles are listed as a request to `common`.
+- `docs/deployment.md` -- role table = matrix (normative), step 2 provisioning and `common_reader` grant, step 4 without after-migrate.
+- `README.md:46,105-115,142,180-182,215-246`, `.env.example:69-99`, `docs/resolver-integration.md:24,34,50,104,290,374`, `docs/api-versions.md` -- new names, links to the new reference; `receipt_feed_v1` row retired.
+- `AGENTS.md:20` -- own-reference sentence as decided.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `migrations/0009_group_grants.sql` -- write -- R5.
+- [ ] `tests/conftest.py`, `tests/test_conftest_guard.py`, the call sites -- owner, groups, PUBLIC revokes, `apply_as_owner` -- R6.
+- [ ] `tests/privileges.py`, `tests/test_privileges.py` -- catalog helper, matrix, negative, missing-groups and behavior tests -- R4, R5, R6.
+- [ ] `tests/test_resolver_v1.py` -- group-based login -- R6.
+- [ ] `docs/deploy/provision.sql`, delete `after-migrate.sql` -- R4, R5.
+- [ ] `scratch/check_provisioned_privileges.py` -- manual check helper.
+- [ ] reference file, delete `receipt_feed_v1.md` -- R7.
+- [ ] `docs/deploy/switch-to-group-roles.md` -- runbook -- prepares R8.
+- [ ] docs, README, `.env.example`, `api-versions.md`, AGENTS.md -- names and links -- R4, R7.
+
+**Acceptance Criteria:**
+- Given Docker PostgreSQL 18.6, when the standard suite and `pytest -m integration` run in WSL, then all pass, including the privilege test.
+- Given a fresh container, when `provision.sql` runs through psql, the common stand-in is installed, `common_reader` is granted and `migrate` runs as `receipts-import_developer`, then the scratch check reports the matrix exactly and no default privilege.
+- Given the repo, when searching for `receipt_feed_v1.md`, `after-migrate` and `DEFAULT PRIVILEGES` outside `_bmad*` and the runbook, then nothing is found.
+- Given the migrated Docker database, when each reference statement about the database is queried, then each holds (recorded in Implementation Notes).
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Migrations in tests run under `SET ROLE` to the non-superuser owner rather than a login of it: no password for a role the tests may not have created, and the privilege checks are identical; the owner's CONNECT path is shown by `has_database_privilege`. Behavior tests use real logins because they also prove CONNECT through the group.
+
+## Verification
+
+**Commands:**
+- `wsl -- bash -lc 'docker run -d --rm --name rri-pg -p 55432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18.6'` -- throwaway server.
+- WSL prefix + `uv sync --locked`, `ruff check`, `ruff format --check`, `mypy`, `pytest`, `RRI_TEST_DATABASE_URL=postgresql://postgres@localhost:55432/postgres pytest -m integration` -- all pass.
+- `rg -n "receipt_feed_v1\.md|after-migrate|DEFAULT PRIVILEGES|rri_dev_owner|rri_dev_writer" docs README.md .env.example tests migrations` -- only the runbook and the one "srv22 keeps the old names" note.
+
+**Manual checks:**
+- Second fresh container: `docker cp` the repo files in and run `psql -f docs/deploy/provision.sql` (passwords at the prompts, not through piped stdin); install the stand-in (both routine fixtures, `uuid-ossp`, `CREATE ROLE common_reader NOLOGIN`, its CONNECT on the db, USAGE on `public`, EXECUTE on both routines); `GRANT common_reader TO "receipts-import_developer", "receipts-import_service", "receipts-import_workstation" WITH INHERIT TRUE, SET FALSE`; `migrate` as the owner login; then `scratch/check_provisioned_privileges.py`: exact match, memberships `INHERIT TRUE, SET FALSE`.
+- Reference statements: one query per statement against the migrated Docker database.
