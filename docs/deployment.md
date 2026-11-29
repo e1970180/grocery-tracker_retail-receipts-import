@@ -33,10 +33,10 @@ from the owner, which writes the migrations ledger through `migrate`, no role ma
 delete a receipt directly or touch the ledger.
 
 srv22 was switched to these roles on 2026-11-29 with
-[deploy/switch-to-group-roles.md](deploy/switch-to-group-roles.md). Its workstation login still
-has the earlier name `rri_dev_developer`, with the reader, editor and `common_reader` memberships
-of `receipts-import_workstation`. It cannot insert receipts, so the service's `RRI_DB_USER` on the
-home server must stay `receipts-import_service`, also when the server's `.env` is rewritten.
+[deploy/switch-to-group-roles.md](deploy/switch-to-group-roles.md); its workstation login
+`rri_dev_developer` was renamed to `receipts-import_workstation` the same day. The workstation
+login cannot insert receipts, so the service's `RRI_DB_USER` on the home server must stay
+`receipts-import_service`, also when the server's `.env` is rewritten.
 
 Only the home server holds the service's password. Every write through the workstation login
 changes live data.

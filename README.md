@@ -107,7 +107,7 @@ Telegram -> Очередь SQLite -> Загрузка файла -> Проход
 
 Кратко: группа `receipts-import_writer` даёт сервису (`receipts-import_service`) чтение и вставку чеков; `receipts-import_reader` и `receipts-import_editor` дают рабочей станции (`receipts-import_workstation`) чтение и исправление через процедуры; `receipts-import_feed_reader` даёт логину Resolver (`resolver_dev_reader`) чтение ленты, см. [справочник интерфейса](docs/contracts/grocery-tracker_retail-receipts-import_agent-reference_en.md#how-access-works). Полная нормативная таблица ролей — в [`docs/deployment.md`](docs/deployment.md#roles).
 
-Живая база на srv22 переведена на эти роли 2026-11-29 по [`docs/deploy/switch-to-group-roles.md`](docs/deploy/switch-to-group-roles.md). Только логин рабочей станции пока называется по-старому, `rri_dev_developer`. Членства у него уже те же, что у `receipts-import_workstation`.
+Живая база на srv22 переведена на эти роли 2026-11-29 по [`docs/deploy/switch-to-group-roles.md`](docs/deploy/switch-to-group-roles.md); в тот же день логин рабочей станции `rri_dev_developer` переименован в `receipts-import_workstation`.
 
 ### Одно окружение
 
