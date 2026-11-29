@@ -77,7 +77,7 @@ context:
 - [x] `docs/contracts/...` -- vendor reference, delete six files -- R2.
 - [x] `_bmad-output/backlog/epic-nologin-roles-access/agent-roles-template.md` -- copy -- committed source.
 - [x] `AGENTS.md` -- vendored-contracts wording as agreed with the owner.
-- [ ] (after the build, `bmad-agent-po`) repoint the epic `sources:` to the committed copies.
+- [x] (after the build, `bmad-agent-po`) repoint the epic `sources:` to the committed copies.
 
 **Acceptance Criteria:**
 - Given the Docker server, when the standard suite and `pytest -m integration` run in WSL, then all pass.
@@ -138,5 +138,3 @@ context:
 - Provisioning on a second fresh container with the repo mounted (`-v "$PWD":/repo -w /repo`) and `-v db=rri_provision_check`: pipe three passwords on stdin to `docker exec -i ... psql -f docs/deploy/provision.sql` (no `-t`), then query `public` relations/functions that are not extension members (`pg_depend deptype='e'`) and `common_%` roles: none; drop the container.
 - Refusal: create database `grocery-tracker-dev` on the test container, run one integration test: fails; drop the database.
 - Routine md5 on srv22 (SELECT) equals md5 in Docker; live membership query from the last AC.
-</content>
-</invoke>

@@ -4,8 +4,8 @@ title: "Database access through no-login roles"
 parent: none
 covers: []
 sources:
-  - doc-inbox/agent-roles-template.md
-  - doc-inbox/grocery-tracker_common_agent-reference_en.md
+  - _bmad-output/backlog/epic-nologin-roles-access/agent-roles-template.md
+  - docs/contracts/external/grocery-tracker_common_agent-reference_en.md
 companions:
   - _bmad-output/backlog/epic-nologin-roles-access/role-matrix.md
   - _bmad-output/backlog/epic-nologin-roles-access/taxonomy-owner-request.md
@@ -65,8 +65,8 @@ R8 (owner 2026-11-28): The live database moves to the new roles; the service may
 
 - companion — _bmad-output/backlog/epic-nologin-roles-access/role-matrix.md
 - companion — _bmad-output/backlog/epic-nologin-roles-access/taxonomy-owner-request.md
-- source — doc-inbox/agent-roles-template.md
-- source — doc-inbox/grocery-tracker_common_agent-reference_en.md
+- source — _bmad-output/backlog/epic-nologin-roles-access/agent-roles-template.md
+- source — docs/contracts/external/grocery-tracker_common_agent-reference_en.md
 
 ## Notes
 
