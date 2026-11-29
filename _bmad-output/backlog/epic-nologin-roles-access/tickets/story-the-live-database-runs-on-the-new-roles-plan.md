@@ -3,7 +3,7 @@ title: 'The live database runs on the new roles'
 type: chore
 ticket: '3'
 created: '2026-11-29'
-status: review
+status: done
 baseline_revision: 'cf9ec4d8eaaf4f3447226101be5ab8703945428a'
 route: oneshot
 route_source: auto

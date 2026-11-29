@@ -91,3 +91,4 @@ R8 (owner 2026-11-28): The live database moves to the new roles; the service may
 - Decision: 2026-11-29: `taxonomy` has moved off `rri_dev_developer` (live database `grocery-tracker-dev` shows `taxonomy` schema, 5 tables, and 6 functions owned by `taxonomy_developer`; owner confirmed `rri_dev_developer` is no longer used by `taxonomy`), so entry 4 is no longer blocked by `taxonomy` and waits only on entry 3 (owner).
 - Decision: 2026-11-29: Entry 5 accepted as done after a rehearsal on postgres:18.6 passed (owner).
 - Decision: 2026-11-29: Entry 3 is carried out in a separate session on Claude Opus 5.5, with owner approval for each write to `grocery-tracker-dev` (owner).
+- Decision: 2026-11-29: Entry 3 accepted as done: srv22 switched by the runbook, steps 7 and 9 passed, two receipts stored after the switch (owner). The requests to `common` and the Resolver are sent by the owner.
