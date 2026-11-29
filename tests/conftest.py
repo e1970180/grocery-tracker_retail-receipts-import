@@ -2,14 +2,18 @@
 
 import os
 import socket
+import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg
 import pytest
 from psycopg import sql
+from psycopg.conninfo import make_conninfo
 
 from retail_receipts_import.migrate import SCHEMA, apply_migrations
+from tests.privileges import GROUPS, OWNER
 
 RESOLVER_SCHEMA = "resolver_v1"
 
@@ -124,6 +128,30 @@ def _install_common_stand_in(conn: Conn) -> None:
     )
 
 
+def _create_project_roles(conn: Conn) -> None:
+    """Provisions the owner and the groups as the admin does, so migrations meet live conditions.
+
+    Like the live server, PUBLIC may neither connect nor use schema public: every right a test
+    login exercises must then come from a group. Roles that already exist are reused unchanged.
+    """
+    database = sql.Identifier(conn.info.dbname)
+    conn.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(database))
+    conn.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC")
+    for name in (OWNER, *GROUPS):
+        if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (name,)).fetchone() is None:
+            conn.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(name)))
+    conn.execute(
+        sql.SQL("GRANT {} TO {} WITH INHERIT TRUE, SET FALSE").format(
+            sql.Identifier(COMMON_READER), sql.Identifier(OWNER)
+        )
+    )
+    conn.execute(
+        sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+            database, sql.SQL(", ").join(sql.Identifier(g) for g in GROUPS)
+        )
+    )
+
+
 def _prepare_test_database(conn: Conn) -> None:
     """Runs on an autocommit connection before the test writes anything, stand-in included."""
     _refuse_live_server(conn)
@@ -131,6 +159,46 @@ def _prepare_test_database(conn: Conn) -> None:
     if "grocery-tracker" in conn.info.dbname:
         pytest.fail(f"{TEST_DSN_VAR} points at {conn.info.dbname!r}, not a throwaway database")
     _install_common_stand_in(conn)
+    _create_project_roles(conn)
+
+
+def apply_as_owner(conn: Conn, directory: Path) -> list[str]:
+    """Applies migrations as the non-superuser owner, as the deployment does.
+
+    A superuser run would hide a missing right and leave the ledger owned by the superuser.
+    """
+    conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(OWNER)))
+    try:
+        return apply_migrations(conn, directory)
+    finally:
+        conn.execute("RESET ROLE")
+
+
+@contextmanager
+def temporary_login(admin: Conn, *groups: str) -> Iterator[Conn]:
+    """A new login holding only the given memberships, connected over a real session.
+
+    A real connection, not SET ROLE, so the test also proves CONNECT comes through a group.
+    The login is this test's own, so dropping it afterwards touches no one else's role.
+    """
+    # Roles are cluster-wide and CREATE ROLE has no IF NOT EXISTS, so each login is unique.
+    name = f"rri_test_login_{uuid.uuid4().hex[:12]}"
+    role = sql.Identifier(name)
+    # The local throwaway database checks passwords while CI trusts every login; set one for both.
+    password = uuid.uuid4().hex
+    admin.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(role, sql.Literal(password)))
+    try:
+        if groups:
+            admin.execute(
+                sql.SQL("GRANT {} TO {} WITH INHERIT TRUE, SET FALSE").format(
+                    sql.SQL(", ").join(sql.Identifier(g) for g in groups), role
+                )
+            )
+        dsn = make_conninfo(_test_dsn(), user=name, password=password)
+        with psycopg.connect(dsn, autocommit=True, connect_timeout=10) as conn:
+            yield conn
+    finally:
+        admin.execute(sql.SQL("DROP ROLE {}").format(role))
 
 
 def _test_dsn() -> str:
@@ -147,8 +215,11 @@ def migrate_conn() -> Iterator[Conn]:
         _prepare_test_database(conn)
         conn.execute(f"DROP SCHEMA IF EXISTS {RESOLVER_SCHEMA} CASCADE")
         conn.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
-        conn.execute(f"CREATE SCHEMA {SCHEMA}")
-        conn.execute(f"CREATE SCHEMA {RESOLVER_SCHEMA}")
+        owner = sql.Identifier(OWNER)
+        for schema in (SCHEMA, RESOLVER_SCHEMA):
+            conn.execute(
+                sql.SQL("CREATE SCHEMA {} AUTHORIZATION {}").format(sql.Identifier(schema), owner)
+            )
         yield conn
         conn.execute(f"DROP SCHEMA IF EXISTS {RESOLVER_SCHEMA} CASCADE")
         conn.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
@@ -157,7 +228,7 @@ def migrate_conn() -> Iterator[Conn]:
 @pytest.fixture
 def receipts_conn(migrate_conn: Conn) -> Conn:
     """`migrate_conn` with every repo migration applied: the schema the writer runs against."""
-    apply_migrations(migrate_conn, REPO / "migrations")
+    apply_as_owner(migrate_conn, REPO / "migrations")
     return migrate_conn
 
 

@@ -43,7 +43,7 @@
   - *Проход 2*: детальное извлечение строк покупок, скидок, сторно, возвратов бутылок и способов оплаты по специализированной JSON-схеме конкретной сети.
 - **Строгий финансовый контроль**: чек считается валидным только при нулевом балансе:
   `Сумма(Строки) = Сумма(Оплаты)` и `Итого = Сумма(Оплаты)`.
-- **Интеграция с Resolver**: чеки публикуются в защищенной схеме `retail_receipts_import`, а для внешнего сервиса Resolver предоставляются витрины и последовательная лента событий в схеме `resolver_v1`. См. [Руководство по интеграции для агентов](docs/resolver-integration.md) и [контракт витрин](docs/contracts/receipt_feed_v1.md).
+- **Интеграция с Resolver**: чеки публикуются в защищенной схеме `retail_receipts_import`, а для внешнего сервиса Resolver предоставляются витрины и последовательная лента событий в схеме `resolver_v1`. См. [Руководство по интеграции для агентов](docs/resolver-integration.md) и [справочник интерфейса для агентов](docs/contracts/grocery-tracker_retail-receipts-import_agent-reference_en.md).
 
 ---
 
@@ -103,16 +103,24 @@ Telegram -> Очередь SQLite -> Загрузка файла -> Проход
 
 ### Роли базы данных
 
-| Роль | Назначение | Разрешенные операции |
-| --- | --- | --- |
-| **Владелец схем** (`rri_dev_owner`) | Применение миграций (`migrate`) | Подключение к своей базе данных; владение схемами `retail_receipts_import` и `resolver_v1`; выполнение DDL. Схему `public` и общие функции `common` получает через членство в группе `common_reader`. |
-| **Писатель сервиса** (`rri_dev_writer`) | Основной сервис импорта чеков | Подключение к своей БД; `SELECT` на `public.chains_v1` через членство в группе `common_reader`; `SELECT`, `INSERT` на `retail_receipts_import.receipts`; `INSERT` на строки, оплаты и ленту `receipt_feed`; `USAGE` на последовательность ленты. |
-| **Читатель Resolver** (`resolver_dev_reader`) | Потребитель чеков (сервис Resolver) | Подключение к своей БД; `USAGE` на схему `resolver_v1`; только `SELECT` на представления `resolver_v1.receipts`, `resolver_v1.receipt_lines`, `resolver_v1.receipt_settlements`, `resolver_v1.feed`. |
-| **Разработчик** (`rri_dev_developer`) | Локальная отладка и аудит с рабочей станции | Член ролей `rri_dev_owner` и `common_reader` (через вторую читает `public.chains_v1`), права `CREATE`, `TEMPORARY`. Пароль писателя `rri_dev_writer` при этом хранится исключительно на сервере. |
+Все права на объекты проекта принадлежат четырём группам без входа (`NOLOGIN`): права на таблицы, представления, последовательность и процедуры выдают миграции, а `CONNECT` на базу группам выдаёт администратор при подготовке окружения. Логин не имеет собственных прав и получает их только через членство `WITH INHERIT TRUE, SET FALSE`: он пользуется правами группы, но не может переключиться в неё через `SET ROLE`. Имена ролей содержат дефис, поэтому в SQL их пишут в двойных кавычках. Нормативная таблица ролей — в [`docs/deployment.md`](docs/deployment.md#roles).
+
+| Роль | Вид | Член групп | Разрешенные операции |
+| --- | --- | --- | --- |
+| `receipts-import_developer` | логин, владелец схем | `common_reader` | Владеет `retail_receipts_import` и `resolver_v1`, применяет миграции (`migrate`). Приложения под ним не подключаются. |
+| `receipts-import_writer` | группа | | `SELECT`, `INSERT` на `receipts`; `INSERT` на строки, оплаты и ленту `receipt_feed`; `USAGE` на последовательность ленты; `EXECUTE` на `item_key`. |
+| `receipts-import_feed_reader` | группа | | `SELECT` на четыре представления `resolver_v1`. |
+| `receipts-import_reader` | группа | | `SELECT` на таблицы `retail_receipts_import`, кроме журнала миграций, и на представления `resolver_v1`. |
+| `receipts-import_editor` | группа | | `EXECUTE` на процедуры `delete_receipt` и `update_line_printed_text`; прямой записи в таблицы нет. |
+| `receipts-import_service` | логин сервиса | `receipts-import_writer`, `common_reader` | Пароль хранится только на сервере. |
+| `receipts-import_workstation` | логин рабочей станции | `receipts-import_reader`, `receipts-import_editor`, `common_reader` | Чтение и исправление данных; любая запись меняет живые данные. |
+| `resolver_dev_reader` | логин Resolver | `receipts-import_feed_reader` | Подключается одной командой `GRANT`, см. [справочник интерфейса](docs/contracts/grocery-tracker_retail-receipts-import_agent-reference_en.md#how-access-works). |
+
+На srv22 роли сохраняют прежние имена (`rri_dev_owner`, `rri_dev_writer`, `rri_dev_developer`) и прямые права до переключения живой базы по [`docs/deploy/switch-to-group-roles.md`](docs/deploy/switch-to-group-roles.md).
 
 ### Одно окружение
 
-Окружение одно: сервер srv22 с единственной базой `grocery-tracker-dev` и одним живым сервисом. Слово «dev» в имени базы и в ролях (`rri_dev_*`, `resolver_dev_reader`) историческое: переименование — операция над живой базой, и оно не выполнялось.
+Окружение одно: сервер srv22 с единственной базой `grocery-tracker-dev` и одним живым сервисом. Слово «dev» в имени базы и в логине `resolver_dev_reader` историческое.
 
 Любая запись в эту базу меняет живые данные и требует одобрения владельца. Автотесты работают только с отдельной временной базой (`RRI_TEST_DATABASE_URL`), в имени которой нет `grocery-tracker`.
 
@@ -139,7 +147,7 @@ Telegram -> Очередь SQLite -> Загрузка файла -> Проход
 | `RRI_DB_HOST` | Строка | *Обязательно* | IP-адрес или хост сервера PostgreSQL в локальной сети. |
 | `RRI_DB_PORT` | Число | `5432` | Порт PostgreSQL. |
 | `RRI_DB_NAME` | Строка | *Обязательно* | Имя базы данных (`grocery-tracker-dev`). |
-| `RRI_DB_USER` | Строка | *Обязательно* | Имя пользователя базы данных (писатель: `rri_dev_writer`). |
+| `RRI_DB_USER` | Строка | *Обязательно* | Имя пользователя базы данных (логин сервиса: `receipts-import_service`). |
 | `RRI_DB_PASSWORD` | Секретная строка | *Обязательно* | Пароль пользователя базы данных. |
 | `RRI_DB_CONNECT_TIMEOUT_S` | Число (секунды) | `10` | Таймаут подключения к PostgreSQL. |
 | `RRI_DB_STATEMENT_TIMEOUT_MS` | Число (миллисекунды) | `30000` | Серверный лимит выполнения одного SQL-запроса (30 секунд). |
@@ -177,9 +185,6 @@ PostgreSQL 18.6+ работает на отдельном хосте в лока
    psql -h <host> -p <port> -U postgres -d postgres \
      -v ON_ERROR_STOP=1 \
      -v db=grocery-tracker-dev \
-     -v owner=rri_dev_owner \
-     -v writer=rri_dev_writer \
-     -v reader=resolver_dev_reader \
      -f docs/deploy/provision.sql
    ```
 
@@ -194,7 +199,7 @@ git sparse-checkout set --no-cone /Dockerfile /compose.yaml /.dockerignore /.env
 git checkout main
 ```
 
-Скопируйте шаблон конфигурации и укажите реквизиты писателя (без паролей владельца схемы):
+Скопируйте шаблон конфигурации и укажите реквизиты логина сервиса (без пароля владельца схем):
 ```bash
 cp .env.example .env
 chmod 600 .env
@@ -212,15 +217,13 @@ docker compose build
 Миграции запускаются от имени владельца схем. Чтобы пароль не оставался в истории bash и не сохранялся в `.env`, он передается интерактивно через переменные окружения:
 
 ```bash
-export RRI_MIGRATE_DB_USER=rri_dev_owner; read -rs RRI_MIGRATE_DB_PASSWORD; export RRI_MIGRATE_DB_PASSWORD
+export RRI_MIGRATE_DB_USER=receipts-import_developer; read -rs RRI_MIGRATE_DB_PASSWORD; export RRI_MIGRATE_DB_PASSWORD
 docker compose run --rm -e RRI_MIGRATE_DB_USER -e RRI_MIGRATE_DB_PASSWORD receipts migrate
 ```
 
-После завершения миграции обязательно выполняется тримминг прав писателя (отзыв лишних привилегий на вновь созданные таблицы и журнал миграций):
+Все права, которые дают миграции, выдаются в самих миграциях, поэтому после них ничего запускать не нужно:
 
 ```bash
-psql -h <host> -p <port> -U rri_dev_owner -d grocery-tracker-dev \
-  -v ON_ERROR_STOP=1 -v writer=rri_dev_writer -f docs/deploy/after-migrate.sql
 unset RRI_MIGRATE_DB_USER RRI_MIGRATE_DB_PASSWORD
 ```
 
@@ -235,7 +238,7 @@ docker compose logs -f receipts
 
 При успешном старте в логе появится сообщение:
 ```text
-ready: database=postgresql://rri_dev_writer@192.168.100.218:5432/grocery-tracker-dev
+ready: database=postgresql://receipts-import_service@192.168.100.218:5432/grocery-tracker-dev
 ```
 
 ### 6. Обновление сервиса
@@ -243,7 +246,9 @@ ready: database=postgresql://rri_dev_writer@192.168.100.218:5432/grocery-tracker
 ```bash
 git pull --ff-only
 docker compose build
-# Если обновление включает новые миграции: выполните шаг 4 (migrate + after-migrate.sql)
+# Если обновление включает новые миграции: выполните шаг 4 (migrate).
+# На srv22 код с миграцией 0009 не разворачивается и не мигрируется до переключения ролей
+# (docs/deploy/switch-to-group-roles.md): без групп миграция 0009 падает.
 docker compose up -d
 ```
 

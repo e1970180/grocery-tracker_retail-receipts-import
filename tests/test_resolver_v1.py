@@ -1,6 +1,5 @@
-"""Integration tests for the resolver_v1 feed contract views and access rules."""
+"""Integration tests for the resolver_v1 feed views and access through the feed reader group."""
 
-import os
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -12,7 +11,6 @@ from typing import Any
 import psycopg
 import pytest
 from psycopg import errors, sql
-from psycopg.conninfo import make_conninfo
 
 from retail_receipts_import.adapters.postgres.receipts import write_receipt
 from retail_receipts_import.domain.receipt import (
@@ -22,8 +20,8 @@ from retail_receipts_import.domain.receipt import (
     SettlementKind,
     telegram_source,
 )
-from retail_receipts_import.migrate import apply_migrations
-from tests.conftest import REPO, RESOLVER_SCHEMA, TEST_DSN_VAR
+from tests.conftest import REPO, apply_as_owner, temporary_login
+from tests.privileges import FEED_READER
 
 pytestmark = pytest.mark.integration
 
@@ -38,35 +36,14 @@ class ResolverSession:
 def resolver_session(
     migrate_conn: psycopg.Connection[tuple[object, ...]],
 ) -> Iterator[ResolverSession]:
-    """A fresh Resolver login role, provisioned as the admin would, then the repo migrations.
+    """The repo migrations, then a login that reads only through the feed reader group.
 
-    The grants come only from the default privileges set before the views exist, so the tests
-    prove the provisioning path the contract documents, not a grant added afterwards.
+    The login joins the group after the views exist and holds no grant of its own, so the tests
+    prove the one onboarding GRANT the reference documents.
     """
-    # Roles are cluster-wide and CREATE ROLE has no IF NOT EXISTS, so each test gets its own.
-    role_name = f"test_resolver_{uuid.uuid4().hex[:12]}"
-    role = sql.Identifier(role_name)
-    password = uuid.uuid4().hex
-    schema = sql.Identifier(RESOLVER_SCHEMA)
-    # The local throwaway database checks passwords while CI trusts every login; set one for both.
-    migrate_conn.execute(
-        sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(role, sql.Literal(password))
-    )
-    try:
-        migrate_conn.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(schema, role))
-        migrate_conn.execute(
-            sql.SQL("ALTER DEFAULT PRIVILEGES IN SCHEMA {} GRANT SELECT ON TABLES TO {}").format(
-                schema, role
-            )
-        )
-        apply_migrations(migrate_conn, REPO / "migrations")
-        dsn = make_conninfo(os.environ[TEST_DSN_VAR], user=role_name, password=password)
-        with psycopg.connect(dsn, autocommit=True, connect_timeout=10) as resolver_conn:
-            yield ResolverSession(admin_conn=migrate_conn, resolver_conn=resolver_conn)
-    finally:
-        # DROP OWNED removes the role's grants and default privileges so the role can go.
-        migrate_conn.execute(sql.SQL("DROP OWNED BY {}").format(role))
-        migrate_conn.execute(sql.SQL("DROP ROLE {}").format(role))
+    apply_as_owner(migrate_conn, REPO / "migrations")
+    with temporary_login(migrate_conn, FEED_READER) as resolver_conn:
+        yield ResolverSession(admin_conn=migrate_conn, resolver_conn=resolver_conn)
 
 
 def _line(
@@ -377,73 +354,55 @@ def test_schema_comment_identifies_resolver_contract(
 def test_migration_0005_backfills_total_from_settlements(
     migrate_conn: psycopg.Connection[tuple[object, ...]], tmp_path: Path
 ) -> None:
-    role_name = f"test_resolver_{uuid.uuid4().hex[:12]}"
-    role = sql.Identifier(role_name)
-    password = uuid.uuid4().hex
-    schema = sql.Identifier(RESOLVER_SCHEMA)
-    migrate_conn.execute(
-        sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(role, sql.Literal(password))
-    )
-    try:
-        migrate_conn.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(schema, role))
+    for migration in sorted((REPO / "migrations").glob("000[1-4]_*.sql")):
+        (tmp_path / migration.name).write_bytes(migration.read_bytes())
+    apply_as_owner(migrate_conn, tmp_path)
+
+    # A receipt whose 2.00 return was dropped (stored line 5.00, paid 3.00), and one with
+    # no return settled by card, coupon and deposit refund: both take the settlement sum.
+    returned, plain = uuid.uuid7(), uuid.uuid7()
+    cases = [
+        (returned, datetime(2026, 10, 24, 10, 34, tzinfo=UTC), "5.00", [("card", "3.00")]),
+        (
+            plain,
+            datetime(2026, 10, 24, 11, 0, tzinfo=UTC),
+            "2.00",
+            [("card", "1.00"), ("coupon", "0.50"), ("deposit_refund", "0.50")],
+        ),
+    ]
+    for receipt_id, purchased_at, line_amount, settlements in cases:
         migrate_conn.execute(
-            sql.SQL("ALTER DEFAULT PRIVILEGES IN SCHEMA {} GRANT SELECT ON TABLES TO {}").format(
-                schema, role
-            )
+            "INSERT INTO retail_receipts_import.receipts (receipt_id, chain_id, store_name,"
+            " currency, purchased_at, buyer_name, source_kind, source_ref)"
+            " VALUES (%s, 'spar', 'SPAR', 'EUR', %s, 'Ana', 'telegram', %s)",
+            (receipt_id, purchased_at, str(receipt_id)),
         )
-        for migration in sorted((REPO / "migrations").glob("000[1-4]_*.sql")):
-            (tmp_path / migration.name).write_bytes(migration.read_bytes())
-        apply_migrations(migrate_conn, tmp_path)
-
-        # A receipt whose 2.00 return was dropped (stored line 5.00, paid 3.00), and one with
-        # no return settled by card, coupon and deposit refund: both take the settlement sum.
-        returned, plain = uuid.uuid7(), uuid.uuid7()
-        cases = [
-            (returned, datetime(2026, 10, 24, 10, 34, tzinfo=UTC), "5.00", [("card", "3.00")]),
-            (
-                plain,
-                datetime(2026, 10, 24, 11, 0, tzinfo=UTC),
-                "2.00",
-                [("card", "1.00"), ("coupon", "0.50"), ("deposit_refund", "0.50")],
-            ),
-        ]
-        for receipt_id, purchased_at, line_amount, settlements in cases:
+        migrate_conn.execute(
+            "INSERT INTO retail_receipts_import.receipt_lines (line_id, receipt_id, line_no,"
+            " printed_text, quantity, printed_amount, included_discount, separate_discount)"
+            " VALUES (%s, %s, 1, 'Kruh', 1.000, %s, 0, 0)",
+            (uuid.uuid7(), receipt_id, Decimal(line_amount)),
+        )
+        for settlement_no, (kind, amount) in enumerate(settlements, start=1):
             migrate_conn.execute(
-                "INSERT INTO retail_receipts_import.receipts (receipt_id, chain_id, store_name,"
-                " currency, purchased_at, buyer_name, source_kind, source_ref)"
-                " VALUES (%s, 'spar', 'SPAR', 'EUR', %s, 'Ana', 'telegram', %s)",
-                (receipt_id, purchased_at, str(receipt_id)),
+                "INSERT INTO retail_receipts_import.receipt_settlements (receipt_id,"
+                " settlement_no, kind, printed_text, amount) VALUES (%s, %s, %s, 'X', %s)",
+                (receipt_id, settlement_no, kind, Decimal(amount)),
             )
-            migrate_conn.execute(
-                "INSERT INTO retail_receipts_import.receipt_lines (line_id, receipt_id, line_no,"
-                " printed_text, quantity, printed_amount, included_discount, separate_discount)"
-                " VALUES (%s, %s, 1, 'Kruh', 1.000, %s, 0, 0)",
-                (uuid.uuid7(), receipt_id, Decimal(line_amount)),
-            )
-            for settlement_no, (kind, amount) in enumerate(settlements, start=1):
-                migrate_conn.execute(
-                    "INSERT INTO retail_receipts_import.receipt_settlements (receipt_id,"
-                    " settlement_no, kind, printed_text, amount) VALUES (%s, %s, %s, 'X', %s)",
-                    (receipt_id, settlement_no, kind, Decimal(amount)),
-                )
 
-        applied = apply_migrations(migrate_conn, REPO / "migrations")
-        assert "0005_receipt_total.sql" in applied
+    applied = apply_as_owner(migrate_conn, REPO / "migrations")
+    assert "0005_receipt_total.sql" in applied
 
-        stored = migrate_conn.execute(
-            "SELECT receipt_id, total FROM retail_receipts_import.receipts"
+    stored = migrate_conn.execute(
+        "SELECT receipt_id, total FROM retail_receipts_import.receipts"
+    ).fetchall()
+    assert {row[0]: row[1] for row in stored} == {
+        returned: Decimal("3.00"),
+        plain: Decimal("2.00"),
+    }
+
+    with temporary_login(migrate_conn, FEED_READER) as resolver_conn:
+        view_rows = resolver_conn.execute(
+            "SELECT receipt_id, total FROM resolver_v1.receipts"
         ).fetchall()
-        assert {row[0]: row[1] for row in stored} == {
-            returned: Decimal("3.00"),
-            plain: Decimal("2.00"),
-        }
-
-        dsn = make_conninfo(os.environ[TEST_DSN_VAR], user=role_name, password=password)
-        with psycopg.connect(dsn, autocommit=True, connect_timeout=10) as resolver_conn:
-            view_rows = resolver_conn.execute(
-                "SELECT receipt_id, total FROM resolver_v1.receipts"
-            ).fetchall()
-            assert {row[0]: row[1] for row in view_rows} == {returned: "3.00", plain: "2.00"}
-    finally:
-        migrate_conn.execute(sql.SQL("DROP OWNED BY {}").format(role))
-        migrate_conn.execute(sql.SQL("DROP ROLE {}").format(role))
+        assert {row[0]: row[1] for row in view_rows} == {returned: "3.00", plain: "2.00"}

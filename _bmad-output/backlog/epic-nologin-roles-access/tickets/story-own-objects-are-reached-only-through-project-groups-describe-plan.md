@@ -3,14 +3,14 @@ title: 'Own objects are reached only through project groups, described in a refe
 type: chore
 ticket: '2'
 created: '2026-11-29'
-status: ready-for-dev
+status: built
 baseline_revision: '4ce7fbef1b7d294f6094de106a938db0658cdccc'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 context:
   - '{project-root}/_bmad-output/backlog/epic-nologin-roles-access/epic-nologin-roles-access.md'
@@ -90,9 +90,48 @@ context:
 
 ## Implementation Notes
 
+- Implemented directly in the main session (Claude Opus 5.5), not by a subagent, per the owner's 2026-11-29 decision; this overrides step-03's dispatch.
+- Pinned `search_path` checked safe: `item_key` and both `common` routines have SQL-standard bodies, bound at creation; procedure bodies name every table with its schema and call only `pg_catalog` functions.
+- Role names live once in `tests/privileges.py`; `conftest.py` and the tests import them. `temporary_login` (conftest) creates a password login with the given memberships and drops it afterwards.
+- Docker PostgreSQL 18.6 in WSL: `ruff check`, `ruff format --check`, `mypy` clean; `pytest` 650 passed; `pytest -m integration` 86 passed, of which `tests/test_privileges.py` 17.
+- Manual provisioning check (`scratch/manual_provision_check.sh`): fresh container, `provision.sql` through psql, common stand-in, `common_reader` grants, the real `migrate` command as `receipts-import_developer`, then `scratch/check_provisioned_privileges.py`: "matches the matrix", six memberships all `inherit=True set=False`, no default grant. Deviation: the container run has no terminal, so the three `\password` lines were stripped from a copy and the throwaway server trusts logins; every other statement ran as committed.
+- Reference statements: `scratch/reference_checks.py` against the migrated container, 72 checks, all PASS (group rights and refusals, view types, NOT NULL sources, constraints, decimal scales, trigger, timestamp invariance under `TimeZone`, vectors, reproduction SQL, refused connect without membership, event order). One statement corrected by it: `regular_amount` and `effective_amount` are generated columns, not declared `NOT NULL`; the reference now says so.
+- Search check: matches remain only in the runbook and in one "srv22 keeps the old names" note each in `README.md`, `.env.example` and `docs/deployment.md`. The vendored `common` reference has none.
+- After review: the check runner moved from `scratch/` into `tests/privileges.py` (`python -m tests.privileges`), since the runbook needs it from a clone. Runbook steps 0 and 8 rehearsed on the provisioned container with the old direct grants and default grant recreated (`scratch/rehearse_runbook.sql`): step 0 queries run, step 8 revokes succeed, and the check then prints "matches the matrix" with the Resolver's membership. Steps 1–7 against the live service are entry 3's, with the owner.
+- Final suite after review patches: `pytest` 654 passed, `pytest -m integration` 86 passed, ruff and mypy clean.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+Lenses: blind-hunter, edge-case-hunter, verification-gap, intent-alignment (Opus 5.5 subagents).
+
+| # | Finding | Verdict | Evidence | Route |
+| --- | --- | --- | --- | --- |
+| 1 | Runbook step 8 `REVOKE ... GRANTED BY` on object privileges aborts as superuser | high | `scratch/triage_checks.py`: "grantor must be current user" (FeatureNotSupported); membership REVOKE GRANTED BY works | patch: revoke under `SET ROLE` to the recorded grantor; rehearsed, catalog then matches |
+| 2 | Runbook step 0 grant query | high | found by rehearsal: `"char" \|\| unknown` operator not unique | patch: `relkind::text`; rehearsed |
+| 3 | Runbook check script lives in ignored `scratch/` | medium | `.gitignore:58 scratch/` | patch: `main()` in `tests/privileges.py`, run as `python -m tests.privileges`; scratch copy deleted |
+| 4 | Step 9 cannot pass while `common`-granted rows remain | medium | privilege query counts `public`/database rows of project roles | patch: step 9 names those rows as the only allowed extras |
+| 5 | Renamed roles stop matching `pg_hba.conf`/`.pgpass` | medium | role names are matched literally by pg_hba | patch: step 0 lists rules from `pg_hba_file_rules`, step 3 adds lines and reloads, reverse included |
+| 6 | Step 0 lists only old roles as grantees | medium | other grantees would lose PUBLIC EXECUTE silently | patch: every grantee on project objects listed and decided before step 1 |
+| 7 | Step 5 reverse cannot be checked against the prior routine state | low | step 0 recorded no `prosecdef`/`proconfig`/`proacl` | patch: step 0 records them |
+| 8 | Intro says the service stops at step 2 | low | step 1 stops it | patch |
+| 9 | Reference dropped guarantees (single-writer commit order, UUIDv7, gapless numbering, card/cash sign, historical keys) | medium | old contract text vs new; service enforces each (`domain/receipt.py:135`, `receipts.py:209-231`) | patch: restored |
+| 10 | `provision.sql` memberships and NOLOGIN not tested | medium | pre-verified gap | patch: `tests/test_provision_script.py`; mutation of SET FALSE and NOLOGIN makes it fail |
+| 11 | Docstrings cite process file `role-matrix.md` | low | AGENTS.md process-reference rule | patch: cite the roles table of `docs/deployment.md` |
+| 12 | `deployment.md` says `0007` fails before common is set up | low | `has_database_privilege` of a login without membership is false: migrate fails at connect | patch |
+| 13 | README says migrations grant every right | low | CONNECT comes from the admin | patch |
+| 14 | README update step lacks the "no 0009 on srv22" rule | medium | operator following README alone would migrate | patch |
+| 15 | README "см. справочник ниже" points nowhere below | low | link is earlier | patch: direct link |
+| 16 | `.env.example` writer summary incomplete | low | sequence USAGE, item_key EXECUTE missing | patch |
+| 17 | Resolver guide section 8 lacks srv22 transition note | low | curation still via `rri_dev_developer` until the switch | patch |
+| 18 | Test module docstring still says "feed contract" | low | `tests/test_resolver_v1.py:1` | patch |
+| 19 | `item_key` pinned path may break `common` routines | false | vendored reference: SQL-standard bodies, same result under any `search_path`; reference checks gave all vectors | reject |
+| 20 | AGENTS.md rule change lacks recorded approval | false | owner decision 2026-11-29 in this plan's frozen Decisions | reject |
+| 21 | Test DSN may be a non-superuser | low | CI and Docker use `postgres`; condition unreachable here | reject |
+| 22 | Schema comment still reads "Resolver feed contract resolver_v1" | low | changing it needs a migration on a published object | reject |
+| 23 | Live catalog unchanged; tests use SET ROLE, a hand copy of the matrix, editor only with reader, future routines rely on a comment | false | by design: entry 3 switches srv22; plan Design Notes choose SET ROLE; real-login migrate shown by the manual check; the copy is the normative table's literal | reject |
+| 24 | Comparison skips types and objects in `public` | false | migrations create no types; objects in `public` are `common`'s | reject |
 
 ## Design Notes
 

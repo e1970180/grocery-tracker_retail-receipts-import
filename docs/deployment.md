@@ -2,20 +2,42 @@
 
 The service runs on the home server as one compose service with one named volume. PostgreSQL is
 the existing LAN instance (18.6 or later) and is not part of compose. There is one environment,
-with its own database and three login roles; "dev" in their names is historical:
+with its own database.
 
-| Role | Used by | May do |
-| --- | --- | --- |
-| schema owner (`rri_dev_owner`) | `migrate` only | connect to its database; owns `retail_receipts_import` and `resolver_v1`; calls the shared routines through `common_reader` |
-| writer (`rri_dev_writer`) | the service | connect to its database; read `public.chains_v1` through `common_reader`; read and insert `receipts`; insert lines, settlements and feed rows |
-| Resolver reader (`resolver_dev_reader`) | the Resolver | connect to its database; read the views in `resolver_v1` |
+## Roles
 
-None of them may connect to any other database, update or delete a receipt, or touch the
-migrations ledger.
+Every right on the project's objects belongs to one of four no-login groups, granted by the
+migrations; a login holds no right of its own and gets rights only by membership. Every
+membership is granted `WITH INHERIT TRUE, SET FALSE`: the login uses the group's rights and
+cannot `SET ROLE` into the group, so the history shows the login's own name. Role names contain
+a hyphen, so SQL names them in double quotes. This table is normative:
 
-Only the home server holds the writer's password. The workstation works as a fourth role,
-`rri_dev_developer`: a member of the schema owner and of `common_reader`, with CONNECT, CREATE
-and TEMPORARY on the database. Every write through it changes live data.
+| Role | Kind | Member of | May do |
+| --- | --- | --- | --- |
+| `receipts-import_developer` | login, owner | `common_reader` | owns `retail_receipts_import` and `resolver_v1` and runs `migrate`; no application connects as it |
+| `receipts-import_writer` | group | | read and insert `receipts`; insert lines, settlements and feed rows; use the feed sequence; execute `item_key` |
+| `receipts-import_feed_reader` | group | | read the four views in `resolver_v1` |
+| `receipts-import_reader` | group | | read the tables of `retail_receipts_import` except the migrations ledger, and the views in `resolver_v1` |
+| `receipts-import_editor` | group | | execute `delete_receipt` and `update_line_printed_text`; no direct table write |
+| `receipts-import_service` | login, the service | `receipts-import_writer`, `common_reader` | |
+| `receipts-import_workstation` | login, the development workstation | `receipts-import_reader`, `receipts-import_editor`, `common_reader` | |
+| `resolver_dev_reader` | login of the Resolver | `receipts-import_feed_reader` | |
+
+Each group has CONNECT on the database, granted by the admin because `postgres` owns it, and
+USAGE on the schemas it uses; the owner connects through `common_reader`. `PUBLIC` holds nothing
+on the project's tables and routines. The curation procedures and `item_key` run with the
+owner's rights and a pinned `search_path`, so the editor and the writer need no right on the
+tables they change or on `common`'s routines. No role may connect to any other database, update
+or delete a receipt directly, or touch the migrations ledger.
+
+On srv22 the roles keep their earlier names (`rri_dev_owner`, `rri_dev_writer`,
+`rri_dev_developer`) and their direct grants until the live database is switched with
+[deploy/switch-to-group-roles.md](deploy/switch-to-group-roles.md). Until then, nothing from
+`main` that contains migration `0009` is deployed or migrated there: `0009` fails where the groups
+do not exist.
+
+Only the home server holds the service's password. Every write through the workstation login
+changes live data.
 
 Schema `public` holds the objects of `grocery-tracker/common`: the chain view
 `public.chains_v1` and the routines `public.sanitize_text(text)` and
@@ -24,8 +46,10 @@ Schema `public` holds the objects of `grocery-tracker/common`: the chain view
 This project reaches them through a membership in `common_reader` and never creates or changes
 them. The one other thing it uses there is the `uuid-ossp` extension, which the admin creates at
 provisioning; its functions are executable through `PUBLIC`, and the group supplies the use of
-schema `public`. Direct grants on `public` that older provisioning gave the owner and the writer
-stay in place until the move to the new roles removes them.
+schema `public`.
+
+This project's own published interface, the feed the Resolver reads, is described in
+[contracts/grocery-tracker_retail-receipts-import_agent-reference_en.md](contracts/grocery-tracker_retail-receipts-import_agent-reference_en.md).
 
 The SQL steps need `psql`. Where it is not installed, run it from the PostgreSQL image with the
 repository mounted, for example on the home server:
@@ -52,32 +76,41 @@ A role created on the cluster later then needs an explicit CONNECT to reach thos
 From the repository root, here or on the home server after step 3:
 
 ```bash
-psql -h <host> -p <port> -U postgres -d postgres -v ON_ERROR_STOP=1 -v db=grocery-tracker-dev -v owner=rri_dev_owner -v writer=rri_dev_writer -v reader=resolver_dev_reader -f docs/deploy/provision.sql
+psql -h <host> -p <port> -U postgres -d postgres -v ON_ERROR_STOP=1 -v db=grocery-tracker-dev -f docs/deploy/provision.sql
 ```
 
-It creates the roles (psql asks for their passwords), the database, the `uuid-ossp` extension
-in schema `public`, and both schemas with their default privileges. It creates nothing of
-`common`'s.
+It creates the owner and the two logins (psql asks for their passwords), the four groups and
+their memberships, the database with CONNECT for the groups only, the `uuid-ossp` extension in
+schema `public`, and both schemas owned by the owner. It sets no default privileges and creates
+nothing of `common`'s.
 
-The owner of `common` then sets up its objects and its group in the database; until that is
-done, migration `0007` fails and the service reports the chain reference as unreadable. Once it
-is, the admin gives the schema owner, the writer and the workstation login its group. The item
-key migration (`0007`) calls the shared routines through it, and the service reads the chain
-view through it:
+The owner of `common` then sets up its objects and its group in the database. Until that is
+done and the admin has granted the group below, `migrate` cannot connect as the owner, which
+holds no CONNECT of its own, and the service reports the chain reference as unreadable. Once it
+is, the admin gives the owner and both logins its group. The owner connects and calls the shared
+routines through it, and the service reads the chain view through it:
 
 ```sql
-GRANT common_reader TO <schema_owner>, <writer>, <workstation> WITH INHERIT TRUE, SET FALSE;
+GRANT common_reader TO "receipts-import_developer", "receipts-import_service", "receipts-import_workstation" WITH INHERIT TRUE, SET FALSE;
 ```
 
-Before `migrate` runs, check as the admin that the routines exist and that both roles reach what
+Before `migrate` runs, check as the admin that the routines exist and that the roles reach what
 they need; the query fails if a routine or the view is missing, and any `f` is a missing right:
 
 ```sql
 \connect "<db>"
-SELECT has_function_privilege('<schema_owner>', 'public.sanitize_text(text)', 'EXECUTE'),
-       has_function_privilege('<schema_owner>', 'public.unaccent_grocery_tracker(text)', 'EXECUTE'),
-       has_schema_privilege('<schema_owner>', 'public', 'USAGE'),
-       has_table_privilege('<writer>', 'public.chains_v1', 'SELECT');
+SELECT has_function_privilege('receipts-import_developer', 'public.sanitize_text(text)', 'EXECUTE'),
+       has_function_privilege('receipts-import_developer', 'public.unaccent_grocery_tracker(text)', 'EXECUTE'),
+       has_schema_privilege('receipts-import_developer', 'public', 'USAGE'),
+       has_database_privilege('receipts-import_developer', current_database(), 'CONNECT'),
+       has_table_privilege('receipts-import_service', 'public.chains_v1', 'SELECT');
+```
+
+The Resolver's login is the Resolver's own. Its admin creates it, then connects it to the feed
+with one command, after migration `0009` has run:
+
+```sql
+GRANT "receipts-import_feed_reader" TO resolver_dev_reader WITH INHERIT TRUE, SET FALSE;
 ```
 
 ## 3. Check out and build (home server)
@@ -92,7 +125,7 @@ git clone --no-checkout --filter=blob:none https://github.com/e1970180/grocery-t
 cd ~/grocery-tracker/retail-receipts-import && git sparse-checkout set --no-cone /Dockerfile /compose.yaml /.dockerignore /.env.example /pyproject.toml /uv.lock /README.md /src/ /migrations/ /texts/ /docs/deploy/ /docs/contracts/ && git checkout main
 ```
 
-Copy `.env.example` to `.env` and fill it in with the writer's credentials; keep the schema
+Copy `.env.example` to `.env` and fill it in with the service login's credentials; keep the
 owner's out of it. Then build:
 
 ```bash
@@ -101,24 +134,19 @@ docker compose build
 
 ## 4. Migrate (every deploy)
 
-Export the schema owner's credentials in the shell for this run only, typing the password at a
-silent prompt so it stays out of the shell history, and `unset` both afterwards:
+Export the owner's credentials in the shell for this run only, typing the password at a silent
+prompt so it stays out of the shell history, and `unset` both afterwards:
 
 ```bash
-export RRI_MIGRATE_DB_USER=rri_dev_owner; read -rs RRI_MIGRATE_DB_PASSWORD; export RRI_MIGRATE_DB_PASSWORD
+export RRI_MIGRATE_DB_USER=receipts-import_developer; read -rs RRI_MIGRATE_DB_PASSWORD; export RRI_MIGRATE_DB_PASSWORD
 ```
 
 ```bash
 docker compose run --rm -e RRI_MIGRATE_DB_USER -e RRI_MIGRATE_DB_PASSWORD receipts migrate
 ```
 
-Then always trim the writer (idempotent, as the schema owner). The default privileges give it
-SELECT, INSERT on every table a migration creates, the migrations ledger included, until this
-runs:
-
-```bash
-psql -h <host> -p <port> -U rri_dev_owner -d grocery-tracker-dev -v ON_ERROR_STOP=1 -v writer=rri_dev_writer -f docs/deploy/after-migrate.sql
-```
+Every right a migration needs to give is granted in the migration itself, so nothing runs after
+it.
 
 ## 5. Start
 

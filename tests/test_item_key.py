@@ -17,8 +17,7 @@ from retail_receipts_import.domain.receipt import (
     SettlementKind,
     telegram_source,
 )
-from retail_receipts_import.migrate import apply_migrations
-from tests.conftest import REPO
+from tests.conftest import REPO, apply_as_owner
 
 pytestmark = pytest.mark.integration
 
@@ -202,7 +201,7 @@ def test_view_exposes_item_key_last_as_uuid(receipts_conn: Conn) -> None:
 def test_migration_0007_backfills_existing_lines(migrate_conn: Conn, tmp_path: Path) -> None:
     for migration in sorted((REPO / "migrations").glob("000[1-6]_*.sql")):
         (tmp_path / migration.name).write_bytes(migration.read_bytes())
-    apply_migrations(migrate_conn, tmp_path)
+    apply_as_owner(migrate_conn, tmp_path)
 
     cases = [
         ("spar", datetime(2026, 10, 24, 10, 34, tzinfo=UTC), VECTORS[0]),
@@ -223,7 +222,7 @@ def test_migration_0007_backfills_existing_lines(migrate_conn: Conn, tmp_path: P
             (uuid.uuid7(), receipt_id, printed_text),
         )
 
-    assert "0007_receipt_line_item_key.sql" in apply_migrations(migrate_conn, REPO / "migrations")
+    assert "0007_receipt_line_item_key.sql" in apply_as_owner(migrate_conn, REPO / "migrations")
 
     rows = migrate_conn.execute(
         "SELECT printed_text, item_key FROM resolver_v1.receipt_lines"

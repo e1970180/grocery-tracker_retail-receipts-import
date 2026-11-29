@@ -6,10 +6,9 @@ import pytest
 from retail_receipts_import.migrate import (
     SCHEMA,
     MigrationError,
-    apply_migrations,
     discover,
 )
-from tests.conftest import REPO
+from tests.conftest import REPO, apply_as_owner
 
 
 def test_discover_orders_by_number(tmp_path: Path) -> None:
@@ -46,9 +45,9 @@ def _versions(conn: psycopg.Connection[tuple[object, ...]]) -> list[object]:
 
 @pytest.mark.integration
 def test_repo_migrations_apply_once(migrate_conn: psycopg.Connection[tuple[object, ...]]) -> None:
-    first = apply_migrations(migrate_conn, REPO / "migrations")
+    first = apply_as_owner(migrate_conn, REPO / "migrations")
     assert first == [m.path.name for m in discover(REPO / "migrations")]
-    assert apply_migrations(migrate_conn, REPO / "migrations") == []
+    assert apply_as_owner(migrate_conn, REPO / "migrations") == []
 
 
 @pytest.mark.integration
@@ -62,7 +61,7 @@ def test_failed_migration_rolls_back_and_stops(
     (tmp_path / "0003_after.sql").write_text(f"CREATE TABLE {SCHEMA}.third (id int);")
 
     with pytest.raises(MigrationError, match="0002_bad.sql"):
-        apply_migrations(migrate_conn, tmp_path)
+        apply_as_owner(migrate_conn, tmp_path)
 
     assert _versions(migrate_conn) == [1]
     tables = migrate_conn.execute(

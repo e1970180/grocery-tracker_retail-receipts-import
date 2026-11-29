@@ -15,6 +15,7 @@ from tests.conftest import (
     _install_common_stand_in,
     _prepare_test_database,
 )
+from tests.privileges import GROUPS, OWNER
 
 
 @dataclass
@@ -107,3 +108,29 @@ def test_existing_group_is_reused_not_changed() -> None:
     ]
     assert changes == []
     assert f'GRANT USAGE ON SCHEMA public TO "{COMMON_READER}"' in conn.statements
+
+
+def test_missing_project_roles_are_created_without_login() -> None:
+    conn = _RecordingConnection(roles={COMMON_READER})
+    _prepare(conn)
+    for name in (OWNER, *GROUPS):
+        assert f'CREATE ROLE "{name}" NOLOGIN' in conn.statements
+
+
+def test_existing_project_roles_are_reused_not_changed() -> None:
+    conn = _RecordingConnection(roles={COMMON_READER, OWNER, *GROUPS})
+    _prepare(conn)
+    changes = [
+        s for s in conn.statements if s.startswith(("CREATE ROLE", "ALTER ROLE", "DROP ROLE"))
+    ]
+    assert changes == []
+
+
+def test_public_loses_connect_and_schema_public_as_on_the_live_server() -> None:
+    conn = _RecordingConnection()
+    _prepare(conn)
+    assert 'REVOKE ALL ON DATABASE "rri_test" FROM PUBLIC' in conn.statements
+    assert "REVOKE ALL ON SCHEMA public FROM PUBLIC" in conn.statements
+    groups = ", ".join(f'"{g}"' for g in GROUPS)
+    assert f'GRANT CONNECT ON DATABASE "rri_test" TO {groups}' in conn.statements
+    assert f'GRANT "{COMMON_READER}" TO "{OWNER}" WITH INHERIT TRUE, SET FALSE' in conn.statements
