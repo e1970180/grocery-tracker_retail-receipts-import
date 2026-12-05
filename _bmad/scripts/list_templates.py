@@ -111,7 +111,9 @@ def scalar(meta: dict, key: str, default: str | None = "") -> str | None:
 
 
 def run_gh(args: list[str]) -> str:
-    return subprocess.run(["gh", "api", *args], capture_output=True, text=True, check=True, timeout=TIMEOUT).stdout
+    return subprocess.run(
+        ["gh", "api", *args], capture_output=True, text=True, encoding="utf-8", check=True, timeout=TIMEOUT
+    ).stdout
 
 
 def fetch_url(url: str) -> str:
@@ -135,7 +137,10 @@ def github_files(m: re.Match) -> list[tuple[str, str]]:
 def read_source(source: str) -> list[tuple[str, str]]:
     """(file, text) for each markdown file a source holds."""
     if "://" not in source:
-        path = Path(source).expanduser()
+        try:
+            path = Path(source).expanduser()
+        except RuntimeError as e:
+            raise OSError(str(e)) from e
         files = sorted(path.glob("*.md")) if path.is_dir() else [path]
         return [(str(f), f.read_text(encoding="utf-8-sig")) for f in files]
     m = GITHUB.match(source)
@@ -148,7 +153,13 @@ def read_source(source: str) -> list[tuple[str, str]]:
 
 def beside(file: str, value: str) -> str:
     """`value`, a path relative to `file`, made usable from anywhere. A bare name stays a name."""
-    if not value or "://" in value or value.startswith("{") or Path(value).is_absolute() or not Path(value).suffix:
+    if (
+        not value
+        or "://" in value
+        or value.startswith(("{", "~"))
+        or Path(value).is_absolute()
+        or not Path(value).suffix
+    ):
         return value
     return urljoin(file, value) if "://" in file else str(Path(file).parent / value)
 
@@ -171,8 +182,11 @@ def is_lint_script_path(value: str, base_file: str = "") -> bool:
         return True
     if base_file and "://" not in base_file and (Path(base_file).parent / value).is_file():
         return True
-    if Path(value).expanduser().is_file():
-        return True
+    try:
+        if Path(value).expanduser().is_file():
+            return True
+    except (RuntimeError, OSError):
+        pass
     first = value.split(None, 1)[0].lower()
     if first in COMMAND_RUNNERS:
         return False
@@ -190,11 +204,14 @@ def module_libraries(roots: list[str], folder_name: str = MODULE_FOLDER) -> list
     """The `folder_name` folder of each module record, once each, roots in order."""
     libraries: dict[Path, str] = {}
     for root in roots:
-        base = Path(root).expanduser()
+        try:
+            base = Path(root).expanduser()
+        except (RuntimeError, OSError):
+            continue
         # A source checkout may group a module's skills in a folder of their own, such as `skills/founder/`.
         for folder in sorted(base.glob(f"*/{folder_name}")) + sorted(base.glob(f"*/*/{folder_name}")):
             try:
-                record = tomllib.loads((folder.parent / "bmod.toml").read_text(encoding="utf-8"))
+                record = tomllib.loads((folder.parent / "bmod.toml").read_text(encoding="utf-8-sig"))
             except (OSError, ValueError):
                 continue
             if "bmod" in record:
@@ -318,18 +335,24 @@ def scan(sources: list[str]) -> dict:
     extensions: dict[str, list[dict]] = {}
     shadowed, unreachable, tool_sources, orphaned, missing = [], [], [], [], []
     for source in sources:
-        if "://" not in source and not Path(source).expanduser().exists():
-            if any(c.isspace() for c in source.strip()) and "/" not in source and "\\" not in source:
-                tool_sources.append(source)
-            else:
-                missing.append(source)
-            continue
+        if "://" not in source:
+            try:
+                source_exists = Path(source).expanduser().exists()
+            except (RuntimeError, OSError) as e:
+                unreachable.append({"source": source, "reason": str(e)})
+                continue
+            if not source_exists:
+                if any(c.isspace() for c in source.strip()) and "/" not in source and "\\" not in source:
+                    tool_sources.append(source)
+                else:
+                    missing.append(source)
+                continue
         try:
             files = read_source(source)
         except subprocess.CalledProcessError as e:
             unreachable.append({"source": source, "reason": e.stderr.strip() or str(e)})
             continue
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+        except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as e:
             unreachable.append({"source": source, "reason": str(e)})
             continue
         for file, text in files:
@@ -488,7 +511,10 @@ def absolute(value: str) -> str:
     slashes so no backslash needs escaping in YAML."""
     if not value or "://" in value or value.startswith("{") or not Path(value).suffix:
         return value
-    return Path(value).expanduser().resolve().as_posix()
+    try:
+        return Path(value).expanduser().resolve().as_posix()
+    except (RuntimeError, OSError):
+        return value
 
 
 def absolute_lint(value: str) -> str:
@@ -531,14 +557,21 @@ def merged(template: dict) -> str:
     return "\n\n".join(parts) + "\n"
 
 
+def _load_config_utils():
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import config_utils
+
+    return config_utils
+
+
 def workflow_of(skill: str, project_root: str | None) -> dict:
     """A skill's `workflow` table after its customization layers, `{skill-root}` filled in its libraries."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from config_utils import load_customization
-
+    cu = _load_config_utils()
     skill_dir = Path(skill).expanduser().resolve()
-    root = Path(project_root).resolve() if project_root else None
-    workflow = dict(load_customization(root, skill_dir).get("workflow", {}))
+    root = Path(project_root).resolve() if project_root else cu.find_project_root()
+    workflow = dict(cu.load_customization(root, skill_dir).get("workflow", {}))
     libraries = workflow.get("template_libraries", [])
     workflow["template_libraries"] = [str(lib).replace("{skill-root}", str(skill_dir)) for lib in libraries]
     return workflow
@@ -621,12 +654,38 @@ def main(argv: list[str]) -> int:
         parser.print_usage(sys.stderr)
         return 2
     try:
-        workflows = [workflow_of(skill, args.project_root) for skill in args.libraries_of]
+        cu = _load_config_utils()
+    except ImportError:
+        cu = None
+    try:
+        effective_root = Path(args.project_root).resolve() if args.project_root else None
+    except OSError as e:
+        print(json.dumps({"error": f"invalid --project-root: {e}"}, indent=2))
+        return 1
+    if effective_root is None and cu is not None:
+        effective_root = cu.find_project_root()
+    project_root_str = args.project_root or (str(effective_root) if effective_root is not None else None)
+    try:
+        workflows = [workflow_of(skill, project_root_str) for skill in args.libraries_of]
     except Exception as e:  # a broken customization file names itself; the listing cannot go on without it
         print(json.dumps({"error": f"could not read the template libraries: {e}"}, indent=2))
         return 1
-    sources = [lib for w in workflows for lib in w["template_libraries"]] + args.sources
-    sources = [s.replace("{project-root}", args.project_root) if args.project_root else s for s in sources]
+    raw_sources = [lib for w in workflows for lib in w["template_libraries"]] + args.sources
+    sources: list[str] = []
+    for src in raw_sources:
+        if cu is not None and effective_root is not None and "://" not in src:
+            cwd_exists = False
+            if "{project-root}" not in src:
+                try:
+                    cwd_exists = Path(src).expanduser().exists()
+                except (RuntimeError, OSError):
+                    cwd_exists = False
+            if not cwd_exists:
+                fallback = cu.resolve_worktree_path_fallback(src, effective_root)
+                if fallback is not None:
+                    sources.append(fallback.as_posix())
+                    continue
+        sources.append(src.replace("{project-root}", project_root_str) if project_root_str else src)
     result = scan(sources + module_libraries(args.root, args.folder))
     for template in result["templates"]:
         resolve(template, workflows[0] if workflows else {})
@@ -646,14 +705,18 @@ def main(argv: list[str]) -> int:
             )
             return 1
         if args.merge:
-            out = Path(args.merge).expanduser()
+            try:
+                out = Path(args.merge).expanduser()
+            except (RuntimeError, OSError) as e:
+                print(json.dumps({"error": f"cannot merge `{args.template}`: {e}"}, indent=2))
+                return 1
             try:
                 text = merged(result["templates"][0])
             except ValueError as e:  # frontmatter set_fields cannot rewrite, such as a flow mapping
                 print(json.dumps({"error": f"cannot merge `{args.template}`: {e}"}, indent=2))
                 return 1
             out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(text, encoding="utf-8")
+            out.write_text(text, encoding="utf-8", newline="\n")
             result["merged"] = str(out)
     for template in result["templates"]:
         for key in [k for k in template if k.startswith("_")]:
@@ -667,4 +730,7 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        sys.stdout.reconfigure(encoding="utf-8", errors=getattr(sys.stdout, "errors", None) or "strict")
+        sys.stderr.reconfigure(encoding="utf-8", errors=getattr(sys.stderr, "errors", None) or "strict")
     sys.exit(main(sys.argv[1:]))
