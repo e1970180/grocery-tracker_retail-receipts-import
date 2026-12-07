@@ -53,8 +53,8 @@ them. The one other thing it uses there is the `uuid-ossp` extension, which the 
 provisioning; its functions are executable through `PUBLIC`, and the group supplies the use of
 schema `public`.
 
-This project's own published interface, the feed the Resolver reads, is described in
-[contracts/grocery-tracker_retail-receipts-import_agent-reference_en.md](contracts/grocery-tracker_retail-receipts-import_agent-reference_en.md).
+This project's own published interface is the feed the Resolver reads: the views of schema
+`resolver_v1`, read through the group `receipts-import_feed_reader`.
 
 The SQL steps need `psql`. Where it is not installed, run it from the PostgreSQL image with the
 repository mounted, for example on the home server:

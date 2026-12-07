@@ -3,14 +3,14 @@ title: 'Self-contained Russian user and agent guide in external docs hub'
 type: chore
 ticket: '6'
 created: '2026-12-07'
-status: ready-for-dev
-baseline_revision: ''
+status: built
+baseline_revision: '9959a83eee4f18385b203c3828f783c6e6e7cbe5'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - README.md
@@ -64,13 +64,13 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `../_docs/retail-receipts-import/grocery-tracker_retail-receipts-import_reference_ru.md` -- write the Russian guide: preamble and audiences; 1 what the service does; 2 for bot users (sending, formats, limits, reactions and replies, duplicates, supported chains, what to do on failure); 3 for agents (access, views with columns, reading rules, `item_key` with vectors, SQL examples, Python consumer, pitfalls); 4 owner procedures; 5 adding a retail chain; versions and change list with the 2026-11-29 entry plus a 2026-12-07 entry -- REQ-01, REQ-02
-- [ ] `../_docs/retail-receipts-import/` -- delete the three superseded files -- REQ-05
-- [ ] `README.md` -- remove the three `_docs` links and the sentences that only carry them; keep the rest -- REQ-03, REQ-06
-- [ ] `AGENTS.md` -- drop the "External documentation hub" section and the `docs/contracts/` publishing sentence; keep the breaking-change-under-new-name rule -- REQ-07
-- [ ] `docs/deployment.md` -- name the published interface (`resolver_v1`, group `receipts-import_feed_reader`) without a link -- REQ-03
-- [ ] `docs/api-versions.md` -- reference row: status "Archived 2026-12-07, removed from the repository", definition "removed" -- REQ-07
-- [ ] git -- stage the three deletions under `docs/` already in the tree -- REQ-04
+- [x] `../_docs/retail-receipts-import/grocery-tracker_retail-receipts-import_reference_ru.md` -- write the Russian guide: preamble and audiences; 1 what the service does; 2 for bot users (sending, formats, limits, reactions and replies, duplicates, supported chains, what to do on failure); 3 for agents (access, views with columns, reading rules, `item_key` with vectors, SQL examples, Python consumer, pitfalls); 4 owner procedures; 5 adding a retail chain; versions and change list with the 2026-11-29 entry plus a 2026-12-07 entry -- REQ-01, REQ-02
+- [x] `../_docs/retail-receipts-import/` -- delete the three superseded files -- REQ-05
+- [x] `README.md` -- remove the three `_docs` links and the sentences that only carry them; keep the rest -- REQ-03, REQ-06
+- [x] `AGENTS.md` -- drop the "External documentation hub" section and the `docs/contracts/` publishing sentence; keep the breaking-change-under-new-name rule -- REQ-07
+- [x] `docs/deployment.md` -- name the published interface (`resolver_v1`, group `receipts-import_feed_reader`) without a link -- REQ-03
+- [x] `docs/api-versions.md` -- reference row: status "Archived 2026-12-07, removed from the repository", definition "removed" -- REQ-07
+- [x] git -- stage the three deletions under `docs/` already in the tree -- REQ-04
 
 **Acceptance Criteria:**
 - REQ-01: WHEN the hub is listed, the system shall show one Russian guide with a bot-user section and an agent section.
@@ -81,7 +81,17 @@ context:
 
 ## Plan Change Log
 
+- 2026-12-07: owner replaced the model decision above: the code is written in this session by Sonnet 5.5, not Opus 5.5.
+
 ## Review Triage Log
+
+| Finding | Verdict | Route | Evidence |
+|---|---|---|---|
+| Guide: pass 1 limited to chains with a plug-in | medium | patch | `_detect_chain` offers every active reference chain; plug-in presence is checked afterwards. |
+| Guide: `chain_reference` alert for any mismatch | medium | patch | `check_reference` loops over plug-ins and rejected rows only. |
+| Guide: no word on receipts that get no reaction | medium | patch | `run` postpones silently; `_wait` sets the reaction only for unavailability. |
+| Guide: Python consumer never calls `main` | medium | patch | The block ended without a `__main__` guard. |
+| Guide: storno and return values "negative" | low | patch | `_signs_follow_kind` allows zero amounts. |
 
 ## Design Notes
 
